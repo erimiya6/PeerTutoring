@@ -27,4 +27,11 @@ class PeerTutoringApplicationTests {
                 .andExpect(jsonPath("$.database").value("CONNECTED"))
                 .andExpect(jsonPath("$.timestamp").exists());
     }
+
+    @Test
+    void openApiSpecEndpointIsAccessible() throws Exception {
+        mockMvc.perform(get("/v3/api-docs"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.info.title").value("Peer Tutoring Exchange API"));
+    }
 }

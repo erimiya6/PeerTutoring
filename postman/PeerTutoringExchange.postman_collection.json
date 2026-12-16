@@ -1,0 +1,405 @@
+{
+  "info": {
+    "_postman_id": "a7c9e1b2-3d4f-4a5b-8c6d-1e2f3a4b5c6d",
+    "name": "Peer Tutoring Exchange API",
+    "description": "Complete Postman collection demonstrating registration, JWT login, tutor profiles, subject search, time slots, booking confirmation, cancellation, completion, notifications, and critical business/concurrency failure cases.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:8080" },
+    { "key": "tutorToken", "value": "" },
+    { "key": "tutor2Token", "value": "" },
+    { "key": "learnerToken", "value": "" },
+    { "key": "learner2Token", "value": "" },
+    { "key": "tutorProfileId", "value": "" },
+    { "key": "javaSubjectId", "value": "" },
+    { "key": "dsaSubjectId", "value": "" },
+    { "key": "slotId", "value": "" },
+    { "key": "tutor2SlotId", "value": "" },
+    { "key": "requestId", "value": "" },
+    { "key": "request2Id", "value": "" },
+    { "key": "tutor2RequestId", "value": "" },
+    { "key": "notificationId", "value": "" },
+    { "key": "slotStart", "value": "" },
+    { "key": "slotEnd", "value": "" },
+    { "key": "overlapStart", "value": "" },
+    { "key": "overlapEnd", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "0. Health & Subjects",
+      "item": [
+        {
+          "name": "Health Check",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": { "raw": "{{baseUrl}}/api/health", "host": ["{{baseUrl}}"], "path": ["api", "health"] }
+          }
+        },
+        {
+          "name": "Login as Seeded Tutor (Rahul)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Login returns 200 OK', () => pm.response.to.have.status(200));",
+                  "const data = pm.response.json();",
+                  "pm.collectionVariables.set('tutorToken', data.accessToken);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"rahul@peertutoring.dev\",\n  \"password\": \"DemoPass@123\"\n}"
+            },
+            "url": { "raw": "{{baseUrl}}/api/auth/login", "host": ["{{baseUrl}}"], "path": ["api", "auth", "login"] }
+          }
+        },
+        {
+          "name": "List All Subjects",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Subjects loaded', () => pm.response.to.have.status(200));",
+                  "const subjects = pm.response.json();",
+                  "const java = subjects.find(s => s.name.includes('Java'));",
+                  "const dsa = subjects.find(s => s.name.includes('Data Structures'));",
+                  "if (java) pm.collectionVariables.set('javaSubjectId', java.id);",
+                  "if (dsa) pm.collectionVariables.set('dsaSubjectId', dsa.id);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{tutorToken}}" }],
+            "url": { "raw": "{{baseUrl}}/api/subjects", "host": ["{{baseUrl}}"], "path": ["api", "subjects"] }
+          }
+        }
+      ]
+    },
+    {
+      "name": "1. Demo A - Normal End-to-End Workflow",
+      "item": [
+        {
+          "name": "A1. Register Fresh Tutor (Kiran)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Tutor registered (201)', () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set('tutorToken', pm.response.json().accessToken);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Kiran\",\n  \"email\": \"kiran.demo@example.com\",\n  \"password\": \"StrongPass123!\",\n  \"role\": \"TUTOR\"\n}"
+            },
+            "url": { "raw": "{{baseUrl}}/api/auth/register", "host": ["{{baseUrl}}"], "path": ["api", "auth", "register"] }
+          }
+        },
+        {
+          "name": "A2. Register Fresh Learner (Meera)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Learner registered (201)', () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set('learnerToken', pm.response.json().accessToken);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Meera\",\n  \"email\": \"meera.demo@example.com\",\n  \"password\": \"StrongPass123!\",\n  \"role\": \"LEARNER\"\n}"
+            },
+            "url": { "raw": "{{baseUrl}}/api/auth/register", "host": ["{{baseUrl}}"], "path": ["api", "auth", "register"] }
+          }
+        },
+        {
+          "name": "A3. Create Tutor Profile & Add Java + DSA",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Profile created (201)', () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set('tutorProfileId', pm.response.json().id);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{tutorToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"bio\": \"Java and Spring Boot mentor helping peers with OOP and DSA.\",\n  \"subjectIds\": [{{javaSubjectId}}, {{dsaSubjectId}}]\n}"
+            },
+            "url": { "raw": "{{baseUrl}}/api/tutors/profile", "host": ["{{baseUrl}}"], "path": ["api", "tutors", "profile"] }
+          }
+        },
+        {
+          "name": "A4. Publish Future Time Slot (UTC)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "exec": [
+                  "const now = Date.now();",
+                  "const start = new Date(now + 48 * 3600 * 1000);",
+                  "start.setUTCMinutes(0, 0, 0);",
+                  "const end = new Date(start.getTime() + 60 * 60 * 1000);",
+                  "const overlapStart = new Date(start.getTime() + 30 * 60 * 1000);",
+                  "const overlapEnd = new Date(start.getTime() + 90 * 60 * 1000);",
+                  "pm.collectionVariables.set('slotStart', start.toISOString());",
+                  "pm.collectionVariables.set('slotEnd', end.toISOString());",
+                  "pm.collectionVariables.set('overlapStart', overlapStart.toISOString());",
+                  "pm.collectionVariables.set('overlapEnd', overlapEnd.toISOString());"
+                ],
+                "type": "text/javascript"
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Time slot published (201)', () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set('slotId', pm.response.json().id);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{tutorToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"startTime\": \"{{slotStart}}\",\n  \"endTime\": \"{{slotEnd}}\"\n}"
+            },
+            "url": { "raw": "{{baseUrl}}/api/tutors/me/slots", "host": ["{{baseUrl}}"], "path": ["api", "tutors", "me", "slots"] }
+          }
+        },
+        {
+          "name": "A5. Learner Searches Tutors by Subject (Java)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{learnerToken}}" }],
+            "url": {
+              "raw": "{{baseUrl}}/api/tutors?subject=Java",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "tutors"],
+              "query": [{ "key": "subject", "value": "Java" }]
+            }
+          }
+        },
+        {
+          "name": "A6. Learner Views Tutor Available Slots",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{learnerToken}}" }],
+            "url": { "raw": "{{baseUrl}}/api/tutors/{{tutorProfileId}}/slots", "host": ["{{baseUrl}}"], "path": ["api", "tutors", "{{tutorProfileId}}", "slots"] }
+          }
+        },
+        {
+          "name": "A7. Learner Requests Session (PENDING)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Session request created (201)', () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set('requestId', pm.response.json().id);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{learnerToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"topic\": \"Java Generics & Collections\",\n  \"learningGoal\": \"Understand bounded wildcards and HashMap internals\"\n}"
+            },
+            "url": { "raw": "{{baseUrl}}/api/slots/{{slotId}}/requests", "host": ["{{baseUrl}}"], "path": ["api", "slots", "{{slotId}}", "requests"] }
+          }
+        },
+        {
+          "name": "A8. Tutor Views Incoming Requests",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{tutorToken}}" }],
+            "url": { "raw": "{{baseUrl}}/api/tutors/me/requests", "host": ["{{baseUrl}}"], "path": ["api", "tutors", "me", "requests"] }
+          }
+        },
+        {
+          "name": "A9. Tutor Accepts Request (CONFIRMED)",
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Authorization", "value": "Bearer {{tutorToken}}" }],
+            "url": { "raw": "{{baseUrl}}/api/requests/{{requestId}}/accept", "host": ["{{baseUrl}}"], "path": ["api", "requests", "{{requestId}}", "accept"] }
+          }
+        },
+        {
+          "name": "A10. Learner Views Unread Notifications",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const list = pm.response.json();",
+                  "if (list.length > 0) pm.collectionVariables.set('notificationId', list[0].id);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{learnerToken}}" }],
+            "url": { "raw": "{{baseUrl}}/api/notifications/unread", "host": ["{{baseUrl}}"], "path": ["api", "notifications", "unread"] }
+          }
+        },
+        {
+          "name": "A11. Learner Marks Notification Read",
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Authorization", "value": "Bearer {{learnerToken}}" }],
+            "url": { "raw": "{{baseUrl}}/api/notifications/{{notificationId}}/read", "host": ["{{baseUrl}}"], "path": ["api", "notifications", "{{notificationId}}", "read"] }
+          }
+        },
+        {
+          "name": "A12. Learner Cancels Confirmed Session Before Start",
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Authorization", "value": "Bearer {{learnerToken}}" }],
+            "url": { "raw": "{{baseUrl}}/api/requests/{{requestId}}/cancel", "host": ["{{baseUrl}}"], "path": ["api", "requests", "{{requestId}}", "cancel"] }
+          }
+        },
+        {
+          "name": "A13. Verify Slot Is Available Again",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{learnerToken}}" }],
+            "url": { "raw": "{{baseUrl}}/api/tutors/{{tutorProfileId}}/slots", "host": ["{{baseUrl}}"], "path": ["api", "tutors", "{{tutorProfileId}}", "slots"] }
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. Demo B - History & Completion",
+      "item": [
+        {
+          "name": "B1. Tutor Views Session History (including Seeded COMPLETED)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{tutorToken}}" }],
+            "url": { "raw": "{{baseUrl}}/api/tutors/me/sessions", "host": ["{{baseUrl}}"], "path": ["api", "tutors", "me", "sessions"] }
+          }
+        },
+        {
+          "name": "B2. Learner Views Session History",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{learnerToken}}" }],
+            "url": { "raw": "{{baseUrl}}/api/learners/me/sessions", "host": ["{{baseUrl}}"], "path": ["api", "learners", "me", "sessions"] }
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. Demo C - Failure & Security Cases",
+      "item": [
+        {
+          "name": "C1. Reject Overlapping Tutor Time Slot (409 Conflict)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{tutorToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"startTime\": \"{{overlapStart}}\",\n  \"endTime\": \"{{overlapEnd}}\"\n}"
+            },
+            "url": { "raw": "{{baseUrl}}/api/tutors/me/slots", "host": ["{{baseUrl}}"], "path": ["api", "tutors", "me", "slots"] }
+          }
+        },
+        {
+          "name": "C2. Reject Learner Creating Tutor Profile (403 Forbidden)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{learnerToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"bio\": \"Learner attempting unauthorized tutor profile creation\",\n  \"subjectIds\": []\n}"
+            },
+            "url": { "raw": "{{baseUrl}}/api/tutors/profile", "host": ["{{baseUrl}}"], "path": ["api", "tutors", "profile"] }
+          }
+        },
+        {
+          "name": "C3. Reject Invalid Status Transition (Cancel Already Cancelled -> 409)",
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Authorization", "value": "Bearer {{learnerToken}}" }],
+            "url": { "raw": "{{baseUrl}}/api/requests/{{requestId}}/cancel", "host": ["{{baseUrl}}"], "path": ["api", "requests", "{{requestId}}", "cancel"] }
+          }
+        },
+        {
+          "name": "C4. Reject Completing Future Session Before Start Time (409)",
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Authorization", "value": "Bearer {{tutorToken}}" }],
+            "url": { "raw": "{{baseUrl}}/api/requests/{{requestId}}/complete", "host": ["{{baseUrl}}"], "path": ["api", "requests", "{{requestId}}", "complete"] }
+          }
+        },
+        {
+          "name": "C5. Reject Unauthenticated Request (401 Unauthorized)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": { "raw": "{{baseUrl}}/api/auth/me", "host": ["{{baseUrl}}"], "path": ["api", "auth", "me"] }
+          }
+        }
+      ]
+    }
+  ]
+}

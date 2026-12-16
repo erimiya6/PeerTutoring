@@ -1,0 +1,40 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: peertutoring-postgres
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-peertutoring}
+      POSTGRES_USER: ${POSTGRES_USER:-peertutoring}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-local_dev_password}
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-peertutoring} -d ${POSTGRES_DB:-peertutoring}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: peertutoring-api
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      SERVER_PORT: 8080
+      DB_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-peertutoring}
+      DB_USERNAME: ${POSTGRES_USER:-peertutoring}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:-local_dev_password}
+      JWT_SECRET: ${JWT_SECRET:-ZGV2LW9ubHktbG9jYWwtand0LXNlY3JldC1rZXktY2hhbmdlLWluLXByb2R1Y3Rpb24tMjU2}
+      JWT_EXPIRATION_MS: ${JWT_EXPIRATION_MS:-86400000}
+      SEED_ENABLED: ${SEED_ENABLED:-true}
+      DEMO_USER_PASSWORD: ${DEMO_USER_PASSWORD:-DemoPass@123}
+    ports:
+      - "8080:8080"
+
+volumes:
+  pgdata:
