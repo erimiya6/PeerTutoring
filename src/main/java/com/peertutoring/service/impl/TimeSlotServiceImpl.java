@@ -1,0 +1,134 @@
+package com.peertutoring.service.impl;
+
+import com.peertutoring.dto.request.CreateTimeSlotRequest;
+import com.peertutoring.dto.response.PagedResponse;
+import com.peertutoring.dto.response.TimeSlotResponse;
+import com.peertutoring.entity.TimeSlot;
+import com.peertutoring.entity.TutorProfile;
+import com.peertutoring.enums.Role;
+import com.peertutoring.exception.BadRequestException;
+import com.peertutoring.exception.ConflictException;
+import com.peertutoring.exception.ForbiddenOperationException;
+import com.peertutoring.exception.ResourceNotFoundException;
+import com.peertutoring.repository.TimeSlotRepository;
+import com.peertutoring.repository.TutorProfileRepository;
+import com.peertutoring.service.TimeSlotService;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Clock;
+import java.time.Instant;
+import java.util.List;
+
+/**
+ * Implements time slot validation, interval overlap rejection, ownership checks, and discovery.
+ */
+@Service
+public class TimeSlotServiceImpl implements TimeSlotService {
+
+    private final TimeSlotRepository timeSlotRepository;
+    private final TutorProfileRepository tutorProfileRepository;
+    private final Clock clock;
+
+    public TimeSlotServiceImpl(
+            TimeSlotRepository timeSlotRepository,
+            TutorProfileRepository tutorProfileRepository,
+            Clock clock
+    ) {
+        this.timeSlotRepository = timeSlotRepository;
+        this.tutorProfileRepository = tutorProfileRepository;
+        this.clock = clock;
+    }
+
+    @Override
+    @Transactional
+    public TimeSlotResponse createSlot(Long currentUserId, CreateTimeSlotRequest request) {
+        Instant now = Instant.now(clock);
+        if (!request.startTime().isAfter(now)) {
+            throw new BadRequestException("Time slot start time must be in the future.");
+        }
+        if (!request.endTime().isAfter(request.startTime())) {
+            throw new BadRequestException("Time slot end time must be after start time.");
+        }
+
+        // Lock the tutor's profile row to serialize concurrent slot creation by the same tutor
+        TutorProfile profile = tutorProfileRepository.findByUserIdForUpdate(currentUserId)
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Tutor profile not found. Please create your tutor profile before publishing time slots."
+                ));
+
+        if (profile.getUser().getRole() != Role.TUTOR) {
+            throw new ForbiddenOperationException("Only users with the TUTOR role can publish time slots.");
+        }
+
+        boolean overlaps = timeSlotRepository.existsOverlappingSlot(
+                profile.getId(),
+                request.startTime(),
+                request.endTime()
+        );
+        if (overlaps) {
+            throw new ConflictException("This time slot overlaps with an existing time slot.");
+        }
+
+        TimeSlot saved = timeSlotRepository.save(new TimeSlot(profile, request.startTime(), request.endTime()));
+        return TimeSlotResponse.from(saved);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<TimeSlotResponse> getMySlots(Long currentUserId) {
+        TutorProfile profile = tutorProfileRepository.findWithDetailsByUserId(currentUserId)
+                .orElseThrow(() -> new ResourceNotFoundException("Tutor profile not found."));
+
+        return timeSlotRepository.findByTutorProfileIdAndArchivedFalseOrderByStartTimeAsc(profile.getId())
+                .stream()
+                .map(TimeSlotResponse::from)
+                .toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<TimeSlotResponse> getTutorAvailableSlots(Long tutorProfileId) {
+        if (!tutorProfileRepository.existsById(tutorProfileId)) {
+            throw new ResourceNotFoundException("Tutor profile not found with id: " + tutorProfileId);
+        }
+
+        Instant now = Instant.now(clock);
+        return timeSlotRepository
+                .findByTutorProfileIdAndArchivedFalseAndAvailableTrueAndStartTimeAfterOrderByStartTimeAsc(
+                        tutorProfileId,
+                        now
+                )
+                .stream()
+                .map(TimeSlotResponse::from)
+                .toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public PagedResponse<TimeSlotResponse> browseAvailableSlots(String subjectName, Pageable pageable) {
+        Instant now = Instant.now(clock);
+        Page<TimeSlot> page;
+        if (subjectName != null && !subjectName.isBlank()) {
+            page = timeSlotRepository.findAvailableFutureSlotsBySubject(now, subjectName.trim(), pageable);
+        } else {
+            page = timeSlotRepository.findAvailableFutureSlots(now, pageable);
+        }
+        return PagedResponse.from(page.map(TimeSlotResponse::from));
+    }
+
+    @Override
+    @Transactional
+    public void deleteMySlot(Long currentUserId, Long slotId) {
+        TimeSlot slot = timeSlotRepository.findWithTutorById(slotId)
+                .orElseThrow(() -> new ResourceNotFoundException("Time slot not found with id: " + slotId));
+
+        if (!slot.getTutorProfile().getUser().getId().equals(currentUserId)) {
+            throw new ForbiddenOperationException("You do not have permission to delete another tutor's time slot.");
+        }
+
+        timeSlotRepository.delete(slot);
+    }
+}

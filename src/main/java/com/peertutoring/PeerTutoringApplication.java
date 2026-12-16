@@ -3,7 +3,9 @@ package com.peertutoring;
 import jakarta.annotation.PostConstruct;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.context.annotation.Bean;
 
+import java.time.Clock;
 import java.util.TimeZone;
 
 /**
@@ -22,5 +24,13 @@ public class PeerTutoringApplication {
     @PostConstruct
     public void initUtcTimeZone() {
         TimeZone.setDefault(TimeZone.getTimeZone("UTC"));
+    }
+
+    /**
+     * Provides an injectable UTC clock so time-based validations are deterministic and testable.
+     */
+    @Bean
+    public Clock clock() {
+        return Clock.systemUTC();
     }
 }
