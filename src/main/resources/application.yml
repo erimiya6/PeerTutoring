@@ -26,3 +26,9 @@ spring:
 
 server:
   port: ${SERVER_PORT:8080}
+
+app:
+  jwt:
+    # Base64-encoded HMAC-SHA256 secret (override via JWT_SECRET env var outside local dev)
+    secret: ${JWT_SECRET:ZGV2LW9ubHktbG9jYWwtand0LXNlY3JldC1rZXktY2hhbmdlLWluLXByb2R1Y3Rpb24tMjU2}
+    expiration-ms: ${JWT_EXPIRATION_MS:86400000}

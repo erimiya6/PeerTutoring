@@ -13,3 +13,8 @@ spring:
         jdbc:
           time_zone: UTC
     show-sql: false
+
+app:
+  jwt:
+    secret: dGVzdC1vbmx5LWp3dC1zZWNyZXQta2V5LWZvci1pbnRlZ3JhdGlvbi10ZXN0cy0yNTY=
+    expiration-ms: 3600000
