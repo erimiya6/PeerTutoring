@@ -9,6 +9,7 @@ import com.peertutoring.enums.Role;
 import com.peertutoring.exception.BadRequestException;
 import com.peertutoring.exception.ConflictException;
 import com.peertutoring.exception.ForbiddenOperationException;
+import com.peertutoring.repository.SessionRequestRepository;
 import com.peertutoring.repository.TimeSlotRepository;
 import com.peertutoring.repository.TutorProfileRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -41,12 +42,20 @@ class TimeSlotServiceImplTest {
     @Mock
     private TutorProfileRepository tutorProfileRepository;
 
+    @Mock
+    private SessionRequestRepository sessionRequestRepository;
+
     private TimeSlotServiceImpl timeSlotService;
 
     @BeforeEach
     void setUp() {
         Clock fixedClock = Clock.fixed(FIXED_NOW, ZoneOffset.UTC);
-        timeSlotService = new TimeSlotServiceImpl(timeSlotRepository, tutorProfileRepository, fixedClock);
+        timeSlotService = new TimeSlotServiceImpl(
+                timeSlotRepository,
+                tutorProfileRepository,
+                sessionRequestRepository,
+                fixedClock
+        );
     }
 
     @Test
@@ -116,7 +125,7 @@ class TimeSlotServiceImplTest {
         TimeSlot slot = new TimeSlot(rahulProfile, FIXED_NOW.plusSeconds(3600), FIXED_NOW.plusSeconds(7200));
         ReflectionTestUtils.setField(slot, "id", 99L);
 
-        when(timeSlotRepository.findWithTutorById(99L)).thenReturn(Optional.of(slot));
+        when(timeSlotRepository.findByIdForUpdate(99L)).thenReturn(Optional.of(slot));
 
         assertThatThrownBy(() -> timeSlotService.deleteMySlot(2L, 99L))
                 .isInstanceOf(ForbiddenOperationException.class);

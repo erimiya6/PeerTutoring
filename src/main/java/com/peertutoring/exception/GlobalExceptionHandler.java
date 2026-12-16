@@ -3,6 +3,7 @@ package com.peertutoring.exception;
 import com.peertutoring.dto.response.ApiErrorResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -81,6 +82,14 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(ConflictException.class)
     public ResponseEntity<ApiErrorResponse> handleConflict(ConflictException ex) {
         return buildError(HttpStatus.CONFLICT, ex.getMessage());
+    }
+
+    @ExceptionHandler(PessimisticLockingFailureException.class)
+    public ResponseEntity<ApiErrorResponse> handleLockConflict(PessimisticLockingFailureException ex) {
+        return buildError(
+                HttpStatus.CONFLICT,
+                "Could not complete the operation due to a concurrent update. Please try again."
+        );
     }
 
     @ExceptionHandler(Exception.class)

@@ -6,10 +6,12 @@ import com.peertutoring.dto.response.TimeSlotResponse;
 import com.peertutoring.entity.TimeSlot;
 import com.peertutoring.entity.TutorProfile;
 import com.peertutoring.enums.Role;
+import com.peertutoring.enums.SessionStatus;
 import com.peertutoring.exception.BadRequestException;
 import com.peertutoring.exception.ConflictException;
 import com.peertutoring.exception.ForbiddenOperationException;
 import com.peertutoring.exception.ResourceNotFoundException;
+import com.peertutoring.repository.SessionRequestRepository;
 import com.peertutoring.repository.TimeSlotRepository;
 import com.peertutoring.repository.TutorProfileRepository;
 import com.peertutoring.service.TimeSlotService;
@@ -30,15 +32,18 @@ public class TimeSlotServiceImpl implements TimeSlotService {
 
     private final TimeSlotRepository timeSlotRepository;
     private final TutorProfileRepository tutorProfileRepository;
+    private final SessionRequestRepository sessionRequestRepository;
     private final Clock clock;
 
     public TimeSlotServiceImpl(
             TimeSlotRepository timeSlotRepository,
             TutorProfileRepository tutorProfileRepository,
+            SessionRequestRepository sessionRequestRepository,
             Clock clock
     ) {
         this.timeSlotRepository = timeSlotRepository;
         this.tutorProfileRepository = tutorProfileRepository;
+        this.sessionRequestRepository = sessionRequestRepository;
         this.clock = clock;
     }
 
@@ -122,11 +127,25 @@ public class TimeSlotServiceImpl implements TimeSlotService {
     @Override
     @Transactional
     public void deleteMySlot(Long currentUserId, Long slotId) {
-        TimeSlot slot = timeSlotRepository.findWithTutorById(slotId)
+        TimeSlot slot = timeSlotRepository.findByIdForUpdate(slotId)
                 .orElseThrow(() -> new ResourceNotFoundException("Time slot not found with id: " + slotId));
 
         if (!slot.getTutorProfile().getUser().getId().equals(currentUserId)) {
             throw new ForbiddenOperationException("You do not have permission to delete another tutor's time slot.");
+        }
+
+        if (sessionRequestRepository.existsByTimeSlotIdAndStatus(slotId, SessionStatus.CONFIRMED)) {
+            throw new ConflictException(
+                    "Cannot remove a time slot that has a confirmed session. Cancel the session first."
+            );
+        }
+
+        if (sessionRequestRepository.existsByTimeSlotId(slotId)) {
+            // Preserve historical session records by archiving the slot instead of hard-deleting it
+            slot.setArchived(true);
+            slot.setAvailable(false);
+            timeSlotRepository.save(slot);
+            return;
         }
 
         timeSlotRepository.delete(slot);
