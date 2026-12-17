@@ -162,11 +162,16 @@ class SessionBookingIntegrationTest {
                         .header("Authorization", "Bearer " + studentBToken))
                 .andExpect(status().isForbidden());
 
-        // 5. Student A cancels confirmed future session -> CANCELLED, slot becomes available again!
+        // 5. Student A cancels confirmed future session -> CANCELLED, slot becomes available again, Rahul notified
         mockMvc.perform(patch("/api/requests/" + reqAId + "/cancel")
                         .header("Authorization", "Bearer " + studentAToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("CANCELLED"));
+
+        mockMvc.perform(get("/api/notifications/unread")
+                        .header("Authorization", "Bearer " + rahulToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(1)));
 
         mockMvc.perform(get("/api/slots/available")
                         .header("Authorization", "Bearer " + studentBToken))

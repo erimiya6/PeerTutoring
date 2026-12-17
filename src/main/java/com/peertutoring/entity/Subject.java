@@ -6,6 +6,7 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import jakarta.persistence.UniqueConstraint;
 
 import java.util.Locale;
 import java.util.Objects;
@@ -14,7 +15,12 @@ import java.util.Objects;
  * Represents an academic subject that tutors can teach on the platform.
  */
 @Entity
-@Table(name = "subjects")
+@Table(
+        name = "subjects",
+        uniqueConstraints = {
+                @UniqueConstraint(name = "uk_subjects_name", columnNames = "name")
+        }
+)
 public class Subject {
 
     @Id

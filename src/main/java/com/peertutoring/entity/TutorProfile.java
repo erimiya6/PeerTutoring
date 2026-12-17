@@ -13,6 +13,7 @@ import jakarta.persistence.OneToOne;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
+import jakarta.persistence.UniqueConstraint;
 
 import java.time.Instant;
 import java.util.Collection;
@@ -25,7 +26,12 @@ import java.util.Set;
  * and M:N with {@link Subject} via the {@code tutor_subjects} join table.
  */
 @Entity
-@Table(name = "tutor_profiles")
+@Table(
+        name = "tutor_profiles",
+        uniqueConstraints = {
+                @UniqueConstraint(name = "uk_tutor_profiles_user_id", columnNames = "user_id")
+        }
+)
 public class TutorProfile {
 
     @Id

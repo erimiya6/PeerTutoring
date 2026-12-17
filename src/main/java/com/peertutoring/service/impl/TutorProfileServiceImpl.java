@@ -15,6 +15,7 @@ import com.peertutoring.repository.SubjectRepository;
 import com.peertutoring.repository.TutorProfileRepository;
 import com.peertutoring.repository.UserRepository;
 import com.peertutoring.service.TutorProfileService;
+import com.peertutoring.util.SortUtils;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -30,6 +31,8 @@ import java.util.stream.Collectors;
  */
 @Service
 public class TutorProfileServiceImpl implements TutorProfileService {
+
+    private static final Set<String> ALLOWED_SORT_FIELDS = Set.of("id", "createdAt", "updatedAt");
 
     private final TutorProfileRepository tutorProfileRepository;
     private final UserRepository userRepository;
@@ -117,6 +120,7 @@ public class TutorProfileServiceImpl implements TutorProfileService {
     @Override
     @Transactional(readOnly = true)
     public PagedResponse<TutorProfileResponse> browseTutors(Long subjectId, String subjectName, Pageable pageable) {
+        SortUtils.validateSortFields(pageable, ALLOWED_SORT_FIELDS);
         Page<TutorProfile> profiles;
         if (subjectId != null) {
             profiles = tutorProfileRepository.findBySubjectId(subjectId, pageable);

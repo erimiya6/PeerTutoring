@@ -99,8 +99,7 @@ public class SessionRequestServiceImpl implements SessionRequestService {
     @Transactional
     public SessionRequestResponse acceptRequest(Long tutorUserId, Long requestId) {
         // Fetch scalar IDs first without loading entities into the L1 cache before locks are acquired
-        SessionRequestRepository.LockTargets targets = sessionRequestRepository.findLockTargetsById(requestId)
-                .orElseThrow(() -> new ResourceNotFoundException("Session request not found with id: " + requestId));
+        SessionRequestRepository.LockTargets targets = findLockTargetsOrThrow(requestId);
 
         // Acquire pessimistic locks in strict global order (User -> TimeSlot -> SessionRequest) to avoid deadlocks
         User learner = userRepository.findByIdForUpdate(targets.getLearnerId())
@@ -110,16 +109,9 @@ public class SessionRequestServiceImpl implements SessionRequestService {
         SessionRequest sessionRequest = sessionRequestRepository.findByIdForUpdate(requestId)
                 .orElseThrow(() -> new ResourceNotFoundException("Session request not found with id: " + requestId));
 
-        User tutorUser = slot.getTutorProfile().getUser();
-        if (!tutorUser.getId().equals(tutorUserId)) {
-            throw new ForbiddenOperationException("You do not have permission to decide on another tutor's request.");
-        }
-
-        if (!sessionRequest.getStatus().canTransitionTo(SessionStatus.CONFIRMED)) {
-            throw new ConflictException(
-                    "Only PENDING requests can be accepted. Current status: " + sessionRequest.getStatus()
-            );
-        }
+        User tutorUser = verifyTutorOwnership(slot, tutorUserId,
+                "You do not have permission to decide on another tutor's request.");
+        requireValidTransition(sessionRequest, SessionStatus.CONFIRMED, "Only PENDING requests can be accepted.");
 
         if (slot.isArchived()) {
             throw new ConflictException("Cannot accept a request for an archived time slot.");
@@ -160,31 +152,17 @@ public class SessionRequestServiceImpl implements SessionRequestService {
     @Override
     @Transactional
     public SessionRequestResponse declineRequest(Long tutorUserId, Long requestId) {
-        SessionRequestRepository.LockTargets targets = sessionRequestRepository.findLockTargetsById(requestId)
-                .orElseThrow(() -> new ResourceNotFoundException("Session request not found with id: " + requestId));
+        LockedSession locked = lockSlotAndRequest(requestId);
+        User tutorUser = verifyTutorOwnership(locked.slot(), tutorUserId,
+                "You do not have permission to decide on another tutor's request.");
+        requireValidTransition(locked.request(), SessionStatus.DECLINED, "Only PENDING requests can be declined.");
 
-        TimeSlot slot = timeSlotRepository.findByIdForUpdate(targets.getTimeSlotId())
-                .orElseThrow(() -> new ResourceNotFoundException("Time slot not found."));
-        SessionRequest sessionRequest = sessionRequestRepository.findByIdForUpdate(requestId)
-                .orElseThrow(() -> new ResourceNotFoundException("Session request not found with id: " + requestId));
-
-        User tutorUser = slot.getTutorProfile().getUser();
-        if (!tutorUser.getId().equals(tutorUserId)) {
-            throw new ForbiddenOperationException("You do not have permission to decide on another tutor's request.");
-        }
-
-        if (!sessionRequest.getStatus().canTransitionTo(SessionStatus.DECLINED)) {
-            throw new ConflictException(
-                    "Only PENDING requests can be declined. Current status: " + sessionRequest.getStatus()
-            );
-        }
-
-        sessionRequest.setStatus(SessionStatus.DECLINED);
-        SessionRequest updated = sessionRequestRepository.save(sessionRequest);
+        locked.request().setStatus(SessionStatus.DECLINED);
+        SessionRequest updated = sessionRequestRepository.save(locked.request());
 
         notificationService.notifyUser(
-                sessionRequest.getLearner(),
-                "Your tutoring request for '" + sessionRequest.getTopic()
+                locked.request().getLearner(),
+                "Your tutoring request for '" + locked.request().getTopic()
                         + "' with " + tutorUser.getName() + " has been declined."
         );
 
@@ -194,25 +172,19 @@ public class SessionRequestServiceImpl implements SessionRequestService {
     @Override
     @Transactional
     public SessionRequestResponse cancelSession(Long currentUserId, Long requestId) {
-        SessionRequestRepository.LockTargets targets = sessionRequestRepository.findLockTargetsById(requestId)
-                .orElseThrow(() -> new ResourceNotFoundException("Session request not found with id: " + requestId));
+        LockedSession locked = lockSlotAndRequest(requestId);
+        TimeSlot slot = locked.slot();
+        SessionRequest sessionRequest = locked.request();
 
-        TimeSlot slot = timeSlotRepository.findByIdForUpdate(targets.getTimeSlotId())
-                .orElseThrow(() -> new ResourceNotFoundException("Time slot not found."));
-        SessionRequest sessionRequest = sessionRequestRepository.findByIdForUpdate(requestId)
-                .orElseThrow(() -> new ResourceNotFoundException("Session request not found with id: " + requestId));
-
-        boolean isLearner = sessionRequest.getLearner().getId().equals(currentUserId);
-        boolean isTutor = slot.getTutorProfile().getUser().getId().equals(currentUserId);
+        User learner = sessionRequest.getLearner();
+        User tutorUser = slot.getTutorProfile().getUser();
+        boolean isLearner = learner.getId().equals(currentUserId);
+        boolean isTutor = tutorUser.getId().equals(currentUserId);
         if (!isLearner && !isTutor) {
             throw new ForbiddenOperationException("Only session participants can cancel a confirmed session.");
         }
 
-        if (!sessionRequest.getStatus().canTransitionTo(SessionStatus.CANCELLED)) {
-            throw new ConflictException(
-                    "Only CONFIRMED sessions can be cancelled. Current status: " + sessionRequest.getStatus()
-            );
-        }
+        requireValidTransition(sessionRequest, SessionStatus.CANCELLED, "Only CONFIRMED sessions can be cancelled.");
 
         Instant now = Instant.now(clock);
         if (!slot.getStartTime().isAfter(now)) {
@@ -225,37 +197,33 @@ public class SessionRequestServiceImpl implements SessionRequestService {
             timeSlotRepository.save(slot);
         }
         SessionRequest updated = sessionRequestRepository.save(sessionRequest);
+
+        User otherParticipant = isLearner ? tutorUser : learner;
+        String cancelledBy = isLearner ? learner.getName() : tutorUser.getName();
+        notificationService.notifyUser(
+                otherParticipant,
+                "Your confirmed session for '" + sessionRequest.getTopic() + "' has been cancelled by " + cancelledBy + "."
+        );
+
         return SessionRequestResponse.from(updated);
     }
 
     @Override
     @Transactional
     public SessionRequestResponse completeSession(Long tutorUserId, Long requestId) {
-        SessionRequestRepository.LockTargets targets = sessionRequestRepository.findLockTargetsById(requestId)
-                .orElseThrow(() -> new ResourceNotFoundException("Session request not found with id: " + requestId));
-
-        TimeSlot slot = timeSlotRepository.findByIdForUpdate(targets.getTimeSlotId())
-                .orElseThrow(() -> new ResourceNotFoundException("Time slot not found."));
-        SessionRequest sessionRequest = sessionRequestRepository.findByIdForUpdate(requestId)
-                .orElseThrow(() -> new ResourceNotFoundException("Session request not found with id: " + requestId));
-
-        if (!slot.getTutorProfile().getUser().getId().equals(tutorUserId)) {
-            throw new ForbiddenOperationException("Only the owning tutor can mark this session as completed.");
-        }
-
-        if (!sessionRequest.getStatus().canTransitionTo(SessionStatus.COMPLETED)) {
-            throw new ConflictException(
-                    "Only CONFIRMED sessions can be marked completed. Current status: " + sessionRequest.getStatus()
-            );
-        }
+        LockedSession locked = lockSlotAndRequest(requestId);
+        verifyTutorOwnership(locked.slot(), tutorUserId,
+                "Only the owning tutor can mark this session as completed.");
+        requireValidTransition(locked.request(), SessionStatus.COMPLETED,
+                "Only CONFIRMED sessions can be marked completed.");
 
         Instant now = Instant.now(clock);
-        if (slot.getStartTime().isAfter(now)) {
+        if (locked.slot().getStartTime().isAfter(now)) {
             throw new ConflictException("Cannot mark a session as completed before its scheduled start time.");
         }
 
-        sessionRequest.setStatus(SessionStatus.COMPLETED);
-        SessionRequest updated = sessionRequestRepository.save(sessionRequest);
+        locked.request().setStatus(SessionStatus.COMPLETED);
+        SessionRequest updated = sessionRequestRepository.save(locked.request());
         return SessionRequestResponse.from(updated);
     }
 
@@ -280,7 +248,7 @@ public class SessionRequestServiceImpl implements SessionRequestService {
         List<SessionRequest> requests = status == null
                 ? sessionRequestRepository.findByLearnerIdOrderByCreatedAtDesc(learnerId)
                 : sessionRequestRepository.findByLearnerIdAndStatusOrderByCreatedAtDesc(learnerId, status);
-        return requests.stream().map(SessionRequestResponse::from).toList();
+        return toResponses(requests, false);
     }
 
     @Override
@@ -291,30 +259,64 @@ public class SessionRequestServiceImpl implements SessionRequestService {
                 : sessionRequestRepository.findByTimeSlotTutorProfileUserIdAndStatusOrderByCreatedAtDesc(
                         tutorUserId, status
                 );
-        return requests.stream().map(SessionRequestResponse::from).toList();
+        return toResponses(requests, false);
     }
 
     @Override
     @Transactional(readOnly = true)
     public List<SessionRequestResponse> getLearnerSessionHistory(Long learnerId, SessionStatus status) {
-        List<SessionRequest> sessions = status == null
-                ? sessionRequestRepository.findByLearnerIdOrderByCreatedAtDesc(learnerId).stream()
-                        .filter(sr -> sr.getStatus() != SessionStatus.PENDING)
-                        .toList()
+        List<SessionRequest> requests = status == null
+                ? sessionRequestRepository.findByLearnerIdOrderByCreatedAtDesc(learnerId)
                 : sessionRequestRepository.findByLearnerIdAndStatusOrderByCreatedAtDesc(learnerId, status);
-        return sessions.stream().map(SessionRequestResponse::from).toList();
+        return toResponses(requests, status == null);
     }
 
     @Override
     @Transactional(readOnly = true)
     public List<SessionRequestResponse> getTutorSessionHistory(Long tutorUserId, SessionStatus status) {
-        List<SessionRequest> sessions = status == null
-                ? sessionRequestRepository.findByTimeSlotTutorProfileUserIdOrderByCreatedAtDesc(tutorUserId).stream()
-                        .filter(sr -> sr.getStatus() != SessionStatus.PENDING)
-                        .toList()
+        List<SessionRequest> requests = status == null
+                ? sessionRequestRepository.findByTimeSlotTutorProfileUserIdOrderByCreatedAtDesc(tutorUserId)
                 : sessionRequestRepository.findByTimeSlotTutorProfileUserIdAndStatusOrderByCreatedAtDesc(
                         tutorUserId, status
                 );
-        return sessions.stream().map(SessionRequestResponse::from).toList();
+        return toResponses(requests, status == null);
+    }
+
+    private SessionRequestRepository.LockTargets findLockTargetsOrThrow(Long requestId) {
+        return sessionRequestRepository.findLockTargetsById(requestId)
+                .orElseThrow(() -> new ResourceNotFoundException("Session request not found with id: " + requestId));
+    }
+
+    private LockedSession lockSlotAndRequest(Long requestId) {
+        SessionRequestRepository.LockTargets targets = findLockTargetsOrThrow(requestId);
+        TimeSlot slot = timeSlotRepository.findByIdForUpdate(targets.getTimeSlotId())
+                .orElseThrow(() -> new ResourceNotFoundException("Time slot not found."));
+        SessionRequest sessionRequest = sessionRequestRepository.findByIdForUpdate(requestId)
+                .orElseThrow(() -> new ResourceNotFoundException("Session request not found with id: " + requestId));
+        return new LockedSession(slot, sessionRequest);
+    }
+
+    private User verifyTutorOwnership(TimeSlot slot, Long tutorUserId, String message) {
+        User tutorUser = slot.getTutorProfile().getUser();
+        if (!tutorUser.getId().equals(tutorUserId)) {
+            throw new ForbiddenOperationException(message);
+        }
+        return tutorUser;
+    }
+
+    private void requireValidTransition(SessionRequest request, SessionStatus targetStatus, String prefix) {
+        if (!request.getStatus().canTransitionTo(targetStatus)) {
+            throw new ConflictException(prefix + " Current status: " + request.getStatus());
+        }
+    }
+
+    private List<SessionRequestResponse> toResponses(List<SessionRequest> requests, boolean excludePending) {
+        return requests.stream()
+                .filter(sr -> !excludePending || sr.getStatus() != SessionStatus.PENDING)
+                .map(SessionRequestResponse::from)
+                .toList();
+    }
+
+    private record LockedSession(TimeSlot slot, SessionRequest request) {
     }
 }

@@ -2,16 +2,19 @@ package com.peertutoring.service.impl;
 
 import com.peertutoring.dto.request.CreateTimeSlotRequest;
 import com.peertutoring.dto.response.TimeSlotResponse;
+import com.peertutoring.entity.SessionRequest;
 import com.peertutoring.entity.TimeSlot;
 import com.peertutoring.entity.TutorProfile;
 import com.peertutoring.entity.User;
 import com.peertutoring.enums.Role;
+import com.peertutoring.enums.SessionStatus;
 import com.peertutoring.exception.BadRequestException;
 import com.peertutoring.exception.ConflictException;
 import com.peertutoring.exception.ForbiddenOperationException;
 import com.peertutoring.repository.SessionRequestRepository;
 import com.peertutoring.repository.TimeSlotRepository;
 import com.peertutoring.repository.TutorProfileRepository;
+import com.peertutoring.service.NotificationService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -22,11 +25,14 @@ import org.springframework.test.util.ReflectionTestUtils;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.contains;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -45,6 +51,9 @@ class TimeSlotServiceImplTest {
     @Mock
     private SessionRequestRepository sessionRequestRepository;
 
+    @Mock
+    private NotificationService notificationService;
+
     private TimeSlotServiceImpl timeSlotService;
 
     @BeforeEach
@@ -54,6 +63,7 @@ class TimeSlotServiceImplTest {
                 timeSlotRepository,
                 tutorProfileRepository,
                 sessionRequestRepository,
+                notificationService,
                 fixedClock
         );
     }
@@ -130,6 +140,31 @@ class TimeSlotServiceImplTest {
         assertThatThrownBy(() -> timeSlotService.deleteMySlot(2L, 99L))
                 .isInstanceOf(ForbiddenOperationException.class);
 
+        verify(timeSlotRepository, never()).delete(any());
+    }
+
+    @Test
+    void deleteSlotWithPendingRequestsArchivesSlotDeclinesPendingAndNotifiesLearners() {
+        TutorProfile rahulProfile = createTutorProfile(1L, 10L, "Rahul");
+        TimeSlot slot = new TimeSlot(rahulProfile, FIXED_NOW.plusSeconds(3600), FIXED_NOW.plusSeconds(7200));
+        ReflectionTestUtils.setField(slot, "id", 99L);
+
+        User learner = new User("Student A", "studenta@example.com", "hashed", Role.LEARNER);
+        ReflectionTestUtils.setField(learner, "id", 2L);
+        SessionRequest pending = new SessionRequest(learner, slot, "Java Streams", "Practice");
+
+        when(timeSlotRepository.findByIdForUpdate(99L)).thenReturn(Optional.of(slot));
+        when(sessionRequestRepository.existsByTimeSlotIdAndStatus(99L, SessionStatus.CONFIRMED)).thenReturn(false);
+        when(sessionRequestRepository.existsByTimeSlotId(99L)).thenReturn(true);
+        when(sessionRequestRepository.findByTimeSlotIdAndStatus(99L, SessionStatus.PENDING))
+                .thenReturn(List.of(pending));
+
+        timeSlotService.deleteMySlot(1L, 99L);
+
+        assertThat(slot.isArchived()).isTrue();
+        assertThat(slot.isAvailable()).isFalse();
+        assertThat(pending.getStatus()).isEqualTo(SessionStatus.DECLINED);
+        verify(notificationService).notifyUser(eq(learner), contains("time slot was removed"));
         verify(timeSlotRepository, never()).delete(any());
     }
 

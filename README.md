@@ -88,8 +88,9 @@ src/main/java/com/peertutoring/
 ├── exception/                        # Custom exceptions + GlobalExceptionHandler
 ├── repository/                       # Spring Data JPA + PESSIMISTIC_WRITE queries
 ├── security/                         # JwtService, JwtAuthenticationFilter, UserDetails
-└── service/                          # Service interfaces and @Transactional implementations
-    └── impl/
+├── service/                          # Service interfaces and @Transactional implementations
+│   └── impl/
+└── util/                             # Shared helpers (SortUtils allowlist validation)
 ```
 
 ---
@@ -307,12 +308,12 @@ Run all unit, integration, and real PostgreSQL concurrency tests:
 mvn test
 ```
 
-### Verified Test Suite Summary
-- `PeerTutoringApplicationTests` (1 test): Context bootstrap + `/api/health` against PostgreSQL.
-- `AuthServiceImplTest` (4 unit tests) & `AuthIntegrationTest` (6 integration tests): Registration, BCrypt hashing, duplicate `409`, login, wrong password `401`, validation `400`, missing/invalid JWT `401`.
-- `TutorProfileServiceImplTest` (4 unit tests) & `TutorProfileAndSubjectIntegrationTest` (4 integration tests): Create/update profile, subject deduplication, learner `403`, cross-tutor isolation, subject search.
-- `TimeSlotServiceImplTest` (5 unit tests) & `TimeSlotIntegrationTest` (2 integration tests): Future/range checks, overlap rejection `409`, adjacent intervals allowed `201`, cross-tutor delete `403`.
-- `SessionRequestServiceImplTest` (6 unit tests) & `SessionBookingIntegrationTest` (2 integration tests): Request lifecycle, accept/decline/cancel/complete transitions, notifications, slot re-availability, slot archival, history endpoints.
+### Verified Test Suite Summary (44 Tests)
+- `PeerTutoringApplicationTests` (2 tests): Context bootstrap, `/api/health`, and `/v3/api-docs` OpenAPI availability.
+- `AuthServiceImplTest` (4 unit tests) & `AuthIntegrationTest` (7 integration tests): Registration, BCrypt hashing, password complexity, duplicate `409`, login, wrong password `401`, validation `400`, missing/invalid JWT `401`, `405` method handling.
+- `TutorProfileServiceImplTest` (4 unit tests), `SubjectServiceImplTest` (2 unit tests), & `TutorProfileAndSubjectIntegrationTest` (4 integration tests): Create/update profile, subject deduplication, learner `403`, cross-tutor isolation, subject search, sort field allowlist validation (`400`).
+- `TimeSlotServiceImplTest` (6 unit tests) & `TimeSlotIntegrationTest` (2 integration tests): Future/range checks, overlap rejection `409`, adjacent intervals allowed `201`, cross-tutor delete `403`, archiving with pending request cleanup & notifications.
+- `SessionRequestServiceImplTest` (6 unit tests), `NotificationServiceImplTest` (3 unit tests), & `SessionBookingIntegrationTest` (2 integration tests): Request lifecycle, accept/decline/cancel/complete transitions, notifications on accept/decline/cancel, slot re-availability, slot archival, history endpoints.
 - `BookingConcurrencyIntegrationTest` (2 real multi-threaded PostgreSQL tests):
   1. Two learners competing for the same slot concurrently → exactly **1** `CONFIRMED`, **1** `ConflictException`.
   2. One learner with overlapping requests across two different tutors accepted concurrently → exactly **1** `CONFIRMED`, **1** `ConflictException`.

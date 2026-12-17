@@ -3,6 +3,7 @@ package com.peertutoring.service.impl;
 import com.peertutoring.dto.request.CreateTimeSlotRequest;
 import com.peertutoring.dto.response.PagedResponse;
 import com.peertutoring.dto.response.TimeSlotResponse;
+import com.peertutoring.entity.SessionRequest;
 import com.peertutoring.entity.TimeSlot;
 import com.peertutoring.entity.TutorProfile;
 import com.peertutoring.enums.Role;
@@ -14,7 +15,9 @@ import com.peertutoring.exception.ResourceNotFoundException;
 import com.peertutoring.repository.SessionRequestRepository;
 import com.peertutoring.repository.TimeSlotRepository;
 import com.peertutoring.repository.TutorProfileRepository;
+import com.peertutoring.service.NotificationService;
 import com.peertutoring.service.TimeSlotService;
+import com.peertutoring.util.SortUtils;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -23,6 +26,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
+import java.util.Set;
 
 /**
  * Implements time slot validation, interval overlap rejection, ownership checks, and discovery.
@@ -30,20 +34,25 @@ import java.util.List;
 @Service
 public class TimeSlotServiceImpl implements TimeSlotService {
 
+    private static final Set<String> ALLOWED_SORT_FIELDS = Set.of("id", "startTime", "endTime", "createdAt");
+
     private final TimeSlotRepository timeSlotRepository;
     private final TutorProfileRepository tutorProfileRepository;
     private final SessionRequestRepository sessionRequestRepository;
+    private final NotificationService notificationService;
     private final Clock clock;
 
     public TimeSlotServiceImpl(
             TimeSlotRepository timeSlotRepository,
             TutorProfileRepository tutorProfileRepository,
             SessionRequestRepository sessionRequestRepository,
+            NotificationService notificationService,
             Clock clock
     ) {
         this.timeSlotRepository = timeSlotRepository;
         this.tutorProfileRepository = tutorProfileRepository;
         this.sessionRequestRepository = sessionRequestRepository;
+        this.notificationService = notificationService;
         this.clock = clock;
     }
 
@@ -114,6 +123,7 @@ public class TimeSlotServiceImpl implements TimeSlotService {
     @Override
     @Transactional(readOnly = true)
     public PagedResponse<TimeSlotResponse> browseAvailableSlots(String subjectName, Pageable pageable) {
+        SortUtils.validateSortFields(pageable, ALLOWED_SORT_FIELDS);
         Instant now = Instant.now(clock);
         Page<TimeSlot> page;
         if (subjectName != null && !subjectName.isBlank()) {
@@ -141,6 +151,20 @@ public class TimeSlotServiceImpl implements TimeSlotService {
         }
 
         if (sessionRequestRepository.existsByTimeSlotId(slotId)) {
+            // Auto-decline any lingering PENDING requests and notify affected learners before archiving
+            List<SessionRequest> pendingRequests =
+                    sessionRequestRepository.findByTimeSlotIdAndStatus(slotId, SessionStatus.PENDING);
+            String tutorName = slot.getTutorProfile().getUser().getName();
+            for (SessionRequest pending : pendingRequests) {
+                pending.setStatus(SessionStatus.DECLINED);
+                sessionRequestRepository.save(pending);
+                notificationService.notifyUser(
+                        pending.getLearner(),
+                        "Your tutoring request for '" + pending.getTopic()
+                                + "' with " + tutorName + " was declined because the time slot was removed."
+                );
+            }
+
             // Preserve historical session records by archiving the slot instead of hard-deleting it
             slot.setArchived(true);
             slot.setAvailable(false);

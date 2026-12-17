@@ -240,6 +240,13 @@ class TutorProfileAndSubjectIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.name").value("Rahul"))
                 .andExpect(jsonPath("$.subjects", hasSize(2)));
+
+        // Invalid sort property returns clean 400 Bad Request instead of 500
+        mockMvc.perform(get("/api/tutors")
+                        .param("sort", "nonExistentField")
+                        .header("Authorization", "Bearer " + learnerToken))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400));
     }
 
     private Subject ensureSubject(String name, String description) {
