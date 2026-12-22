@@ -23,7 +23,22 @@
     { "key": "slotStart", "value": "" },
     { "key": "slotEnd", "value": "" },
     { "key": "overlapStart", "value": "" },
-    { "key": "overlapEnd", "value": "" }
+    { "key": "overlapEnd", "value": "" },
+    { "key": "compTutorToken", "value": "" },
+    { "key": "compLearnerToken", "value": "" },
+    { "key": "compSlotId", "value": "" },
+    { "key": "compRequestId", "value": "" },
+    { "key": "compSlotStart", "value": "" },
+    { "key": "compSlotEnd", "value": "" },
+    { "key": "failTutorToken", "value": "" },
+    { "key": "failOtherTutorToken", "value": "" },
+    { "key": "failLearner1Token", "value": "" },
+    { "key": "failLearner2Token", "value": "" },
+    { "key": "failSlotId", "value": "" },
+    { "key": "failReq1Id", "value": "" },
+    { "key": "failReq2Id", "value": "" },
+    { "key": "failSlotStart", "value": "" },
+    { "key": "failSlotEnd", "value": "" }
   ],
   "item": [
     {
@@ -325,21 +340,239 @@
       ]
     },
     {
-      "name": "2. Demo B - History & Completion",
+      "name": "2. Demo B - Session Completion Flow",
+      "description": "End-to-end completion flow using a fresh tutor and learner.\n\nHOW TO RUN:\n1. Run Folder 0 first so javaSubjectId is populated.\n2. Run steps B1 through B6 immediately (within 60 seconds so the published slot is still in the future).\n3. WAIT until the slot endTime has passed (about 2 minutes after B4; check compSlotEnd in collection variables).\n4. Run steps B7, B8, and B9 to mark the session COMPLETED and verify both participants' session history.",
       "item": [
         {
-          "name": "B1. Tutor Views Session History (including Seeded COMPLETED)",
+          "name": "B1. Register Fresh Tutor (Completion Demo)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Tutor registered (201)', () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set('compTutorToken', pm.response.json().accessToken);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Ananya\",\n  \"email\": \"ananya.comp.{{$timestamp}}@example.com\",\n  \"password\": \"StrongPass123!\",\n  \"role\": \"TUTOR\"\n}"
+            },
+            "url": { "raw": "{{baseUrl}}/api/auth/register", "host": ["{{baseUrl}}"], "path": ["api", "auth", "register"] }
+          }
+        },
+        {
+          "name": "B2. Register Fresh Learner (Completion Demo)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Learner registered (201)', () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set('compLearnerToken', pm.response.json().accessToken);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Rohan\",\n  \"email\": \"rohan.comp.{{$timestamp}}@example.com\",\n  \"password\": \"StrongPass123!\",\n  \"role\": \"LEARNER\"\n}"
+            },
+            "url": { "raw": "{{baseUrl}}/api/auth/register", "host": ["{{baseUrl}}"], "path": ["api", "auth", "register"] }
+          }
+        },
+        {
+          "name": "B3. Create Tutor Profile",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Tutor profile created (201)', () => pm.response.to.have.status(201));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{compTutorToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"bio\": \"Java and backend architecture tutor for peer sessions.\",\n  \"subjectIds\": [{{javaSubjectId}}]\n}"
+            },
+            "url": { "raw": "{{baseUrl}}/api/tutors/profile", "host": ["{{baseUrl}}"], "path": ["api", "tutors", "profile"] }
+          }
+        },
+        {
+          "name": "B4. Publish Slot (start = now + 60s, end = now + 120s UTC)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "exec": [
+                  "const now = Date.now();",
+                  "const start = new Date(now + 60 * 1000);",
+                  "const end = new Date(now + 120 * 1000);",
+                  "pm.collectionVariables.set('compSlotStart', start.toISOString());",
+                  "pm.collectionVariables.set('compSlotEnd', end.toISOString());"
+                ],
+                "type": "text/javascript"
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Short future slot published (201)', () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set('compSlotId', pm.response.json().id);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{compTutorToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"startTime\": \"{{compSlotStart}}\",\n  \"endTime\": \"{{compSlotEnd}}\"\n}"
+            },
+            "url": { "raw": "{{baseUrl}}/api/tutors/me/slots", "host": ["{{baseUrl}}"], "path": ["api", "tutors", "me", "slots"] }
+          }
+        },
+        {
+          "name": "B5. Learner Requests Slot (PENDING)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Session request created (201)', () => pm.response.to.have.status(201));",
+                  "pm.test('Status is PENDING', () => pm.expect(pm.response.json().status).to.eql('PENDING'));",
+                  "pm.collectionVariables.set('compRequestId', pm.response.json().id);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{compLearnerToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"topic\": \"Spring Boot Transactions\",\n  \"learningGoal\": \"Understand @Transactional and rollback rules\"\n}"
+            },
+            "url": { "raw": "{{baseUrl}}/api/slots/{{compSlotId}}/requests", "host": ["{{baseUrl}}"], "path": ["api", "slots", "{{compSlotId}}", "requests"] }
+          }
+        },
+        {
+          "name": "B6. Tutor Accepts Request Before Start (CONFIRMED)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Request accepted (200)', () => pm.response.to.have.status(200));",
+                  "pm.test('Status is CONFIRMED', () => pm.expect(pm.response.json().status).to.eql('CONFIRMED'));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Authorization", "value": "Bearer {{compTutorToken}}" }],
+            "url": { "raw": "{{baseUrl}}/api/requests/{{compRequestId}}/accept", "host": ["{{baseUrl}}"], "path": ["api", "requests", "{{compRequestId}}", "accept"] }
+          }
+        },
+        {
+          "name": "B7. [WAIT until compSlotEnd passes] Tutor Marks Session Completed",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Session marked completed (200)', () => pm.response.to.have.status(200));",
+                  "pm.test('Status is COMPLETED', () => pm.expect(pm.response.json().status).to.eql('COMPLETED'));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Authorization", "value": "Bearer {{compTutorToken}}" }],
+            "description": "WAIT until the slot endTime (compSlotEnd, ~2 minutes after B4) has passed before running this request.",
+            "url": { "raw": "{{baseUrl}}/api/requests/{{compRequestId}}/complete", "host": ["{{baseUrl}}"], "path": ["api", "requests", "{{compRequestId}}", "complete"] }
+          }
+        },
+        {
+          "name": "B8. Tutor Views Session History (COMPLETED)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Tutor history returned (200)', () => pm.response.to.have.status(200));",
+                  "const reqId = pm.collectionVariables.get('compRequestId');",
+                  "const session = pm.response.json().find(s => s.id === reqId);",
+                  "pm.test('Completed session appears in tutor history', () => {",
+                  "  pm.expect(session).to.not.be.undefined;",
+                  "  pm.expect(session.status).to.eql('COMPLETED');",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
           "request": {
             "method": "GET",
-            "header": [{ "key": "Authorization", "value": "Bearer {{tutorToken}}" }],
+            "header": [{ "key": "Authorization", "value": "Bearer {{compTutorToken}}" }],
             "url": { "raw": "{{baseUrl}}/api/tutors/me/sessions", "host": ["{{baseUrl}}"], "path": ["api", "tutors", "me", "sessions"] }
           }
         },
         {
-          "name": "B2. Learner Views Session History",
+          "name": "B9. Learner Views Session History (COMPLETED)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Learner history returned (200)', () => pm.response.to.have.status(200));",
+                  "const reqId = pm.collectionVariables.get('compRequestId');",
+                  "const session = pm.response.json().find(s => s.id === reqId);",
+                  "pm.test('Completed session appears in learner history', () => {",
+                  "  pm.expect(session).to.not.be.undefined;",
+                  "  pm.expect(session.status).to.eql('COMPLETED');",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
           "request": {
             "method": "GET",
-            "header": [{ "key": "Authorization", "value": "Bearer {{learnerToken}}" }],
+            "header": [{ "key": "Authorization", "value": "Bearer {{compLearnerToken}}" }],
             "url": { "raw": "{{baseUrl}}/api/learners/me/sessions", "host": ["{{baseUrl}}"], "path": ["api", "learners", "me", "sessions"] }
           }
         }
@@ -400,6 +633,345 @@
             "method": "GET",
             "header": [],
             "url": { "raw": "{{baseUrl}}/api/auth/me", "host": ["{{baseUrl}}"], "path": ["api", "auth", "me"] }
+          }
+        }
+      ]
+    },
+    {
+      "name": "4. Demo D - Competing Requests & Cross-Tutor Failure Case",
+      "description": "Proves that two learners can request the same open slot, a different tutor receives 403 on accept and decline for either request, and the owning tutor can confirm only one (200) while the second gets 409 Conflict.\n\nNOTE: These Postman calls run sequentially. True multi-threaded concurrency is proven by running:\nmvn test -Dtest=BookingConcurrencyIntegrationTest",
+      "item": [
+        {
+          "name": "D1. Register Owning Tutor",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Owning tutor registered (201)', () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set('failTutorToken', pm.response.json().accessToken);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Dev Tutor\",\n  \"email\": \"dev.tutor.{{$timestamp}}@example.com\",\n  \"password\": \"StrongPass123!\",\n  \"role\": \"TUTOR\"\n}"
+            },
+            "url": { "raw": "{{baseUrl}}/api/auth/register", "host": ["{{baseUrl}}"], "path": ["api", "auth", "register"] }
+          }
+        },
+        {
+          "name": "D2. Register Different Tutor",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Other tutor registered (201)', () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set('failOtherTutorToken', pm.response.json().accessToken);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Other Tutor\",\n  \"email\": \"other.tutor.{{$timestamp}}@example.com\",\n  \"password\": \"StrongPass123!\",\n  \"role\": \"TUTOR\"\n}"
+            },
+            "url": { "raw": "{{baseUrl}}/api/auth/register", "host": ["{{baseUrl}}"], "path": ["api", "auth", "register"] }
+          }
+        },
+        {
+          "name": "D3. Register Learner 1",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Learner 1 registered (201)', () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set('failLearner1Token', pm.response.json().accessToken);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Learner One\",\n  \"email\": \"learner1.fail.{{$timestamp}}@example.com\",\n  \"password\": \"StrongPass123!\",\n  \"role\": \"LEARNER\"\n}"
+            },
+            "url": { "raw": "{{baseUrl}}/api/auth/register", "host": ["{{baseUrl}}"], "path": ["api", "auth", "register"] }
+          }
+        },
+        {
+          "name": "D4. Register Learner 2",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Learner 2 registered (201)', () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set('failLearner2Token', pm.response.json().accessToken);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Learner Two\",\n  \"email\": \"learner2.fail.{{$timestamp}}@example.com\",\n  \"password\": \"StrongPass123!\",\n  \"role\": \"LEARNER\"\n}"
+            },
+            "url": { "raw": "{{baseUrl}}/api/auth/register", "host": ["{{baseUrl}}"], "path": ["api", "auth", "register"] }
+          }
+        },
+        {
+          "name": "D5. Owning Tutor Creates Profile",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Tutor profile created (201)', () => pm.response.to.have.status(201));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{failTutorToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"bio\": \"Owning tutor profile for competing request conflict demo.\",\n  \"subjectIds\": []\n}"
+            },
+            "url": { "raw": "{{baseUrl}}/api/tutors/profile", "host": ["{{baseUrl}}"], "path": ["api", "tutors", "profile"] }
+          }
+        },
+        {
+          "name": "D6. Owning Tutor Publishes Future Slot",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "exec": [
+                  "const start = new Date(Date.now() + 72 * 3600 * 1000);",
+                  "start.setUTCMinutes(0, 0, 0);",
+                  "const end = new Date(start.getTime() + 60 * 60 * 1000);",
+                  "pm.collectionVariables.set('failSlotStart', start.toISOString());",
+                  "pm.collectionVariables.set('failSlotEnd', end.toISOString());"
+                ],
+                "type": "text/javascript"
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Future slot created (201)', () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set('failSlotId', pm.response.json().id);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{failTutorToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"startTime\": \"{{failSlotStart}}\",\n  \"endTime\": \"{{failSlotEnd}}\"\n}"
+            },
+            "url": { "raw": "{{baseUrl}}/api/tutors/me/slots", "host": ["{{baseUrl}}"], "path": ["api", "tutors", "me", "slots"] }
+          }
+        },
+        {
+          "name": "D7. Learner 1 Requests Slot (PENDING)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Learner 1 request created (201)', () => pm.response.to.have.status(201));",
+                  "pm.test('Status is PENDING', () => pm.expect(pm.response.json().status).to.eql('PENDING'));",
+                  "pm.collectionVariables.set('failReq1Id', pm.response.json().id);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{failLearner1Token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"topic\": \"Concurrency in JPA\",\n  \"learningGoal\": \"Understand pessimistic locking\"\n}"
+            },
+            "url": { "raw": "{{baseUrl}}/api/slots/{{failSlotId}}/requests", "host": ["{{baseUrl}}"], "path": ["api", "slots", "{{failSlotId}}", "requests"] }
+          }
+        },
+        {
+          "name": "D8. Learner 2 Requests Same Slot (PENDING)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Learner 2 request created (201)', () => pm.response.to.have.status(201));",
+                  "pm.test('Status is PENDING', () => pm.expect(pm.response.json().status).to.eql('PENDING'));",
+                  "pm.collectionVariables.set('failReq2Id', pm.response.json().id);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{failLearner2Token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"topic\": \"Spring Security JWT\",\n  \"learningGoal\": \"Learn filter chain basics\"\n}"
+            },
+            "url": { "raw": "{{baseUrl}}/api/slots/{{failSlotId}}/requests", "host": ["{{baseUrl}}"], "path": ["api", "slots", "{{failSlotId}}", "requests"] }
+          }
+        },
+        {
+          "name": "D9. Different Tutor Tries Accept Request 1 (403)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Different tutor rejected with 403', () => pm.response.to.have.status(403));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Authorization", "value": "Bearer {{failOtherTutorToken}}" }],
+            "url": { "raw": "{{baseUrl}}/api/requests/{{failReq1Id}}/accept", "host": ["{{baseUrl}}"], "path": ["api", "requests", "{{failReq1Id}}", "accept"] }
+          }
+        },
+        {
+          "name": "D10. Different Tutor Tries Decline Request 1 (403)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Different tutor rejected with 403', () => pm.response.to.have.status(403));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Authorization", "value": "Bearer {{failOtherTutorToken}}" }],
+            "url": { "raw": "{{baseUrl}}/api/requests/{{failReq1Id}}/decline", "host": ["{{baseUrl}}"], "path": ["api", "requests", "{{failReq1Id}}", "decline"] }
+          }
+        },
+        {
+          "name": "D11. Different Tutor Tries Accept Request 2 (403)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Different tutor rejected with 403', () => pm.response.to.have.status(403));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Authorization", "value": "Bearer {{failOtherTutorToken}}" }],
+            "url": { "raw": "{{baseUrl}}/api/requests/{{failReq2Id}}/accept", "host": ["{{baseUrl}}"], "path": ["api", "requests", "{{failReq2Id}}", "accept"] }
+          }
+        },
+        {
+          "name": "D12. Different Tutor Tries Decline Request 2 (403)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Different tutor rejected with 403', () => pm.response.to.have.status(403));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Authorization", "value": "Bearer {{failOtherTutorToken}}" }],
+            "url": { "raw": "{{baseUrl}}/api/requests/{{failReq2Id}}/decline", "host": ["{{baseUrl}}"], "path": ["api", "requests", "{{failReq2Id}}", "decline"] }
+          }
+        },
+        {
+          "name": "D13. Owning Tutor Accepts Request 1 (200 CONFIRMED)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Owning tutor accepts request 1 (200)', () => pm.response.to.have.status(200));",
+                  "pm.test('Status is CONFIRMED', () => pm.expect(pm.response.json().status).to.eql('CONFIRMED'));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Authorization", "value": "Bearer {{failTutorToken}}" }],
+            "url": { "raw": "{{baseUrl}}/api/requests/{{failReq1Id}}/accept", "host": ["{{baseUrl}}"], "path": ["api", "requests", "{{failReq1Id}}", "accept"] }
+          }
+        },
+        {
+          "name": "D14. Owning Tutor Accepts Request 2 on Taken Slot (409 Conflict)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Second acceptance fails with 409 Conflict', () => pm.response.to.have.status(409));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Authorization", "value": "Bearer {{failTutorToken}}" }],
+            "url": { "raw": "{{baseUrl}}/api/requests/{{failReq2Id}}/accept", "host": ["{{baseUrl}}"], "path": ["api", "requests", "{{failReq2Id}}", "accept"] }
           }
         }
       ]

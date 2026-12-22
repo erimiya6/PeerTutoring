@@ -117,6 +117,21 @@ class SessionBookingIntegrationTest {
                         .content(objectMapper.writeValueAsString(new CreateSessionRequest("Another topic", null))))
                 .andExpect(status().isConflict());
 
+        // Different tutor cannot accept or decline either PENDING request (403)
+        String otherTutorToken = registerAndGetToken("Arjun Other", "arjun.other@example.com", Role.TUTOR);
+        for (Long reqId : new Long[]{reqAId, reqBId}) {
+            mockMvc.perform(patch("/api/requests/" + reqId + "/accept")
+                            .header("Authorization", "Bearer " + otherTutorToken))
+                    .andExpect(status().isForbidden());
+            mockMvc.perform(patch("/api/requests/" + reqId + "/decline")
+                            .header("Authorization", "Bearer " + otherTutorToken))
+                    .andExpect(status().isForbidden());
+        }
+        assertThat(sessionRequestRepository.findById(reqAId).orElseThrow().getStatus())
+                .isEqualTo(SessionStatus.PENDING);
+        assertThat(sessionRequestRepository.findById(reqBId).orElseThrow().getStatus())
+                .isEqualTo(SessionStatus.PENDING);
+
         // 2. Rahul accepts Student A's request -> CONFIRMED, slot becomes unavailable, notification sent
         mockMvc.perform(patch("/api/requests/" + reqAId + "/accept")
                         .header("Authorization", "Bearer " + rahulToken))

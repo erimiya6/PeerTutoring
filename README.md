@@ -1,6 +1,6 @@
 # Peer Tutoring Exchange
 
-A full-stack **Spring Boot 3 + PostgreSQL + Spring Security + JWT** REST API that connects students who need academic assistance (**Learners**) with students willing to teach (**Tutors**). Built as a clean, well-documented, viva-ready final-year academic project.
+A backend **Spring Boot 3 + PostgreSQL + Spring Security + JWT** REST API that connects students who need academic assistance (**Learners**) with students willing to teach (**Tutors**). Built as a clean, well-documented, viva-ready final-year academic project.
 
 ---
 
@@ -28,7 +28,7 @@ A full-stack **Spring Boot 3 + PostgreSQL + Spring Security + JWT** REST API tha
 - Assign and update subjects they teach (`Java Programming`, `Python`, `Data Structures and Algorithms`, etc.).
 - Publish future availability time slots (with automatic overlap prevention).
 - View incoming session requests and **Accept** or **Decline** them.
-- Mark started confirmed sessions as **Completed**, cancel upcoming sessions, and view session history.
+- Mark confirmed sessions as **Completed** only after the session has ended (`endTime` has passed), cancel upcoming sessions, and view session history.
 
 ### Learners can:
 - Register and log in securely with JWT authentication.
@@ -287,8 +287,21 @@ Demo password is configured via `DEMO_USER_PASSWORD` (default local demo value i
    cp .env.example .env
    # Update DB_USERNAME / DB_PASSWORD / JWT_SECRET if needed
    ```
-4. **Run the application:**
+4. **Load `.env` and run the application:**
+   (`mvn spring-boot:run` does not read `.env` automatically, so load it into your shell first if you created `.env`.)
+
+   **macOS / Linux (bash/zsh):**
    ```bash
+   set -a; source .env; set +a
+   mvn spring-boot:run
+   ```
+
+   **Windows (PowerShell):**
+   ```powershell
+   Get-Content .env | Where-Object { $_ -and -not $_.StartsWith('#') } | ForEach-Object {
+     $k, $v = $_ -split '=', 2
+     [System.Environment]::SetEnvironmentVariable($k.Trim(), $v.Trim(), 'Process')
+   }
    mvn spring-boot:run
    ```
 5. Verify at `http://localhost:8080/api/health` and Swagger UI at `http://localhost:8080/swagger-ui.html`.
@@ -313,7 +326,7 @@ mvn test
 - `AuthServiceImplTest` (4 unit tests) & `AuthIntegrationTest` (7 integration tests): Registration, BCrypt hashing, password complexity, duplicate `409`, login, wrong password `401`, validation `400`, missing/invalid JWT `401`, `405` method handling.
 - `TutorProfileServiceImplTest` (4 unit tests), `SubjectServiceImplTest` (2 unit tests), & `TutorProfileAndSubjectIntegrationTest` (4 integration tests): Create/update profile, subject deduplication, learner `403`, cross-tutor isolation, subject + `availableOnly` search, sort field allowlist validation (`400`).
 - `TimeSlotServiceImplTest` (6 unit tests) & `TimeSlotIntegrationTest` (2 integration tests): Future/range checks, overlap rejection `409`, adjacent intervals allowed `201`, cross-tutor delete `403`, archiving with pending request cleanup & notifications.
-- `SessionRequestServiceImplTest` (7 unit tests), `NotificationServiceImplTest` (3 unit tests), & `SessionBookingIntegrationTest` (2 integration tests): Request lifecycle, `PENDING → CANCELLED` withdrawal, accept/decline/cancel/complete transitions, post-session completion check, notifications on accept/decline/cancel, slot re-availability, slot archival, history endpoints.
+- `SessionRequestServiceImplTest` (7 unit tests), `NotificationServiceImplTest` (3 unit tests), & `SessionBookingIntegrationTest` (2 integration tests): Request lifecycle, `PENDING → CANCELLED` withdrawal, cross-tutor `403` rejection on pending `/accept` and `/decline`, accept/decline/cancel/complete transitions, post-session (`endTime`) completion check, notifications on accept/decline/cancel, slot re-availability, slot archival, history endpoints.
 - `BookingConcurrencyIntegrationTest` (2 real multi-threaded PostgreSQL tests):
   1. Two learners competing for the same slot concurrently → exactly **1** `CONFIRMED`, **1** `ConflictException`.
   2. One learner with overlapping requests across two different tutors accepted concurrently → exactly **1** `CONFIRMED`, **1** `ConflictException`.
@@ -324,9 +337,10 @@ mvn test
 
 Import [PeerTutoringExchange.postman_collection.json](postman/PeerTutoringExchange.postman_collection.json) into Postman:
 1. Run folder **`0. Health & Subjects`** to verify health and fetch subject IDs (`javaSubjectId`, `dsaSubjectId`).
-2. Run folder **`1. Demo A - Normal End-to-End Workflow`** sequentially (registers fresh Tutor & Learner, creates profile, publishes slot, searches Java tutors, submits request, accepts, checks notification & marks read, cancels session, confirms slot is available again).
-3. Run folder **`2. Demo B - History & Completion`** to inspect completed and historical sessions.
-4. Run folder **`3. Demo C - Failure & Security Cases`** to demonstrate `409 Conflict` (overlapping slot, invalid transition, pre-start completion), `403 Forbidden` (learner attempting tutor actions), and `401 Unauthorized` (unauthenticated call).
+2. Run folder **`1. Demo A - Normal End-to-End Workflow`** sequentially (registers fresh Tutor & Learner, creates profile, publishes slot, searches Java tutors with `availableOnly=true`, submits request, accepts, checks notification & marks read, cancels session, confirms slot is available again).
+3. Run folder **`2. Demo B - Session Completion Flow`** sequentially: run `B1`–`B6` immediately (`start = now + 60s`, `end = now + 120s` UTC), **wait until `compSlotEnd` passes (~2 minutes)**, then run `B7`–`B9` to complete the session and verify `COMPLETED` in both participants' history.
+4. Run folder **`3. Demo C - Failure & Security Cases`** to demonstrate `409 Conflict` (overlapping slot, invalid transition, pre-end completion), `403 Forbidden` (learner attempting tutor actions), and `401 Unauthorized` (unauthenticated call).
+5. Run folder **`4. Demo D - Competing Requests & Cross-Tutor Failure Case`** to show two learners requesting one slot, a different tutor getting `403` on `/accept` and `/decline` for both requests, and the owning tutor getting `200` on one and `409` on the other (sequential in Postman; run `mvn test -Dtest=BookingConcurrencyIntegrationTest` for true multi-threaded concurrency).
 
 ---
 
