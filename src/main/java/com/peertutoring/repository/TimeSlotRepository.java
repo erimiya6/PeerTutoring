@@ -32,6 +32,21 @@ public interface TimeSlotRepository extends JpaRepository<TimeSlot, Long> {
             @Param("endTime") Instant endTime
     );
 
+    @Query("""
+            SELECT COUNT(ts) > 0 FROM TimeSlot ts
+            WHERE ts.tutorProfile.id = :tutorProfileId
+              AND ts.id <> :excludeSlotId
+              AND ts.archived = false
+              AND ts.startTime < :endTime
+              AND ts.endTime > :startTime
+            """)
+    boolean existsOverlappingSlotExcludingSelf(
+            @Param("tutorProfileId") Long tutorProfileId,
+            @Param("excludeSlotId") Long excludeSlotId,
+            @Param("startTime") Instant startTime,
+            @Param("endTime") Instant endTime
+    );
+
     @EntityGraph(attributePaths = {"tutorProfile", "tutorProfile.user"})
     List<TimeSlot> findByTutorProfileIdAndArchivedFalseOrderByStartTimeAsc(Long tutorProfileId);
 

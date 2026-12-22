@@ -52,14 +52,15 @@ public class SessionRequestServiceImpl implements SessionRequestService {
     @Override
     @Transactional
     public SessionRequestResponse createRequest(Long learnerId, Long slotId, CreateSessionRequest request) {
-        User learner = userRepository.findById(learnerId)
+        // Lock in strict global order (learner User -> TimeSlot) to prevent duplicate concurrent requests
+        User learner = userRepository.findByIdForUpdate(learnerId)
                 .orElseThrow(() -> new ResourceNotFoundException("Learner account not found."));
 
         if (learner.getRole() != Role.LEARNER) {
             throw new ForbiddenOperationException("Only users with the LEARNER role can request tutoring sessions.");
         }
 
-        TimeSlot slot = timeSlotRepository.findWithTutorById(slotId)
+        TimeSlot slot = timeSlotRepository.findByIdForUpdate(slotId)
                 .orElseThrow(() -> new ResourceNotFoundException("Time slot not found with id: " + slotId));
 
         if (slot.isArchived()) {

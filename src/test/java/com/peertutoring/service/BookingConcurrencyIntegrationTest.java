@@ -1,5 +1,6 @@
 package com.peertutoring.service;
 
+import com.peertutoring.dto.request.CreateSessionRequest;
 import com.peertutoring.entity.SessionRequest;
 import com.peertutoring.entity.TimeSlot;
 import com.peertutoring.entity.TutorProfile;
@@ -140,6 +141,39 @@ class BookingConcurrencyIntegrationTest {
 
         List<SessionRequest> learnerRequests = sessionRequestRepository.findByLearnerIdOrderByCreatedAtDesc(studentA.getId());
         assertThat(learnerRequests.stream().filter(r -> r.getStatus() == SessionStatus.CONFIRMED).count()).isEqualTo(1);
+    }
+
+    @Test
+    void concurrentDuplicateCreateRequestBySameLearnerAllowsExactlyOnePending() throws Exception {
+        User tutor = userRepository.save(new User("Rahul", "rahul@example.com", "hashed", Role.TUTOR));
+        TutorProfile profile = tutorProfileRepository.save(new TutorProfile(tutor, "Java & DSA tutor"));
+        User studentA = userRepository.save(new User("Student A", "studenta@example.com", "hashed", Role.LEARNER));
+
+        Instant start = Instant.now().plus(2, ChronoUnit.DAYS).truncatedTo(ChronoUnit.HOURS);
+        TimeSlot slot = timeSlotRepository.save(new TimeSlot(profile, start, start.plus(1, ChronoUnit.HOURS)));
+
+        List<Outcome> outcomes = runConcurrently(
+                () -> sessionRequestService.createRequest(
+                        studentA.getId(),
+                        slot.getId(),
+                        new CreateSessionRequest("Java Streams", "Attempt 1")
+                ),
+                () -> sessionRequestService.createRequest(
+                        studentA.getId(),
+                        slot.getId(),
+                        new CreateSessionRequest("Java Streams", "Attempt 2")
+                )
+        );
+
+        long successes = outcomes.stream().filter(Outcome::succeeded).count();
+        long conflicts = outcomes.stream().filter(o -> o.error() instanceof ConflictException).count();
+
+        assertThat(successes).isEqualTo(1);
+        assertThat(conflicts).isEqualTo(1);
+
+        List<SessionRequest> requests = sessionRequestRepository.findByLearnerIdOrderByCreatedAtDesc(studentA.getId());
+        assertThat(requests).hasSize(1);
+        assertThat(requests.get(0).getStatus()).isEqualTo(SessionStatus.PENDING);
     }
 
     private List<Outcome> runConcurrently(Callable<Object> task1, Callable<Object> task2) throws Exception {

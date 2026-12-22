@@ -14,6 +14,8 @@ public interface TimeSlotService {
 
     TimeSlotResponse createSlot(Long currentUserId, CreateTimeSlotRequest request);
 
+    TimeSlotResponse updateSlot(Long currentUserId, Long slotId, CreateTimeSlotRequest request);
+
     List<TimeSlotResponse> getMySlots(Long currentUserId);
 
     List<TimeSlotResponse> getTutorAvailableSlots(Long tutorProfileId);

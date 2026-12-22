@@ -66,8 +66,8 @@ class SessionRequestServiceImplTest {
         User learner = createUser(2L, "Student A", Role.LEARNER);
         TimeSlot slot = createSlot(10L, 1L, "Rahul", Instant.now().plusSeconds(3600), Instant.now().plusSeconds(7200));
 
-        when(userRepository.findById(2L)).thenReturn(Optional.of(learner));
-        when(timeSlotRepository.findWithTutorById(10L)).thenReturn(Optional.of(slot));
+        when(userRepository.findByIdForUpdate(2L)).thenReturn(Optional.of(learner));
+        when(timeSlotRepository.findByIdForUpdate(10L)).thenReturn(Optional.of(slot));
         when(sessionRequestRepository.existsByTimeSlotIdAndStatus(10L, SessionStatus.CONFIRMED)).thenReturn(false);
         when(sessionRequestRepository.existsByLearnerIdAndTimeSlotIdAndStatusIn(
                 2L, 10L, List.of(SessionStatus.PENDING, SessionStatus.CONFIRMED)))
@@ -90,14 +90,14 @@ class SessionRequestServiceImplTest {
         User learner = createUser(2L, "Student A", Role.LEARNER);
         TimeSlot pastSlot = createSlot(10L, 1L, "Rahul", Instant.now().minusSeconds(60), Instant.now().plusSeconds(3600));
 
-        when(userRepository.findById(2L)).thenReturn(Optional.of(learner));
-        when(timeSlotRepository.findWithTutorById(10L)).thenReturn(Optional.of(pastSlot));
+        when(userRepository.findByIdForUpdate(2L)).thenReturn(Optional.of(learner));
+        when(timeSlotRepository.findByIdForUpdate(10L)).thenReturn(Optional.of(pastSlot));
 
         assertThatThrownBy(() -> service.createRequest(2L, 10L, new CreateSessionRequest("Java", null)))
                 .isInstanceOf(BadRequestException.class);
 
         TimeSlot futureSlot = createSlot(11L, 1L, "Rahul", Instant.now().plusSeconds(3600), Instant.now().plusSeconds(7200));
-        when(timeSlotRepository.findWithTutorById(11L)).thenReturn(Optional.of(futureSlot));
+        when(timeSlotRepository.findByIdForUpdate(11L)).thenReturn(Optional.of(futureSlot));
         when(sessionRequestRepository.existsByTimeSlotIdAndStatus(11L, SessionStatus.CONFIRMED)).thenReturn(false);
         when(sessionRequestRepository.existsByLearnerIdAndTimeSlotIdAndStatusIn(
                 2L, 11L, List.of(SessionStatus.PENDING, SessionStatus.CONFIRMED)))

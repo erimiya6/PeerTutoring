@@ -16,6 +16,7 @@ import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -44,6 +45,16 @@ public class TimeSlotController {
     ) {
         TimeSlotResponse response = timeSlotService.createSlot(principal.getId(), request);
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
+    }
+
+    @PutMapping("/tutors/me/slots/{slotId}")
+    @PreAuthorize("hasRole('TUTOR')")
+    public ResponseEntity<TimeSlotResponse> updateSlot(
+            @AuthenticationPrincipal CustomUserDetails principal,
+            @PathVariable Long slotId,
+            @Valid @RequestBody CreateTimeSlotRequest request
+    ) {
+        return ResponseEntity.ok(timeSlotService.updateSlot(principal.getId(), slotId, request));
     }
 
     @GetMapping("/tutors/me/slots")

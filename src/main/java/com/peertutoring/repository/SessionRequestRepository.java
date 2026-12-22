@@ -42,6 +42,8 @@ public interface SessionRequestRepository extends JpaRepository<SessionRequest, 
 
     boolean existsByTimeSlotIdAndStatus(Long timeSlotId, SessionStatus status);
 
+    boolean existsByTimeSlotIdAndStatusIn(Long timeSlotId, Collection<SessionStatus> statuses);
+
     @EntityGraph(attributePaths = {"learner"})
     List<SessionRequest> findByTimeSlotIdAndStatus(Long timeSlotId, SessionStatus status);
 

@@ -217,6 +217,7 @@ Interactive Swagger UI is available once running at: `http://localhost:8080/swag
 | Method | Endpoint | Auth | Role | Success | Error Codes |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | `POST` | `/api/tutors/me/slots` | JWT | `TUTOR` | `201 Created` | `400` (past/invalid range), `401`, `403`, `404`, `409` (overlap) |
+| `PUT` | `/api/tutors/me/slots/{slotId}` | JWT | `TUTOR` (owner) | `200 OK` | `400` (past/invalid range), `401`, `403`, `404`, `409` (overlap/active requests) |
 | `GET` | `/api/tutors/me/slots` | JWT | `TUTOR` | `200 OK` | `401`, `403`, `404` |
 | `GET` | `/api/tutors/{id}/slots` | JWT | Any | `200 OK` | `401`, `404` |
 | `GET` | `/api/slots/available?subject=&page=0&size=10` | JWT | Any | `200 OK` (`PagedResponse`) | `401` |
@@ -321,15 +322,16 @@ Run all unit, integration, and real PostgreSQL concurrency tests:
 mvn test
 ```
 
-### Verified Test Suite Summary (45 Tests)
+### Verified Test Suite Summary (49 Tests)
 - `PeerTutoringApplicationTests` (2 tests): Context bootstrap, `/api/health`, and `/v3/api-docs` OpenAPI availability.
 - `AuthServiceImplTest` (4 unit tests) & `AuthIntegrationTest` (7 integration tests): Registration, BCrypt hashing, password complexity, duplicate `409`, login, wrong password `401`, validation `400`, missing/invalid JWT `401`, `405` method handling.
 - `TutorProfileServiceImplTest` (4 unit tests), `SubjectServiceImplTest` (2 unit tests), & `TutorProfileAndSubjectIntegrationTest` (4 integration tests): Create/update profile, subject deduplication, learner `403`, cross-tutor isolation, subject + `availableOnly` search, sort field allowlist validation (`400`).
-- `TimeSlotServiceImplTest` (6 unit tests) & `TimeSlotIntegrationTest` (2 integration tests): Future/range checks, overlap rejection `409`, adjacent intervals allowed `201`, cross-tutor delete `403`, archiving with pending request cleanup & notifications.
+- `TimeSlotServiceImplTest` (8 unit tests) & `TimeSlotIntegrationTest` (3 integration tests): Future/range checks, overlap rejection `409`, adjacent intervals allowed `201`, slot editing (`PUT /api/tutors/me/slots/{slotId}`) ownership/overlap/active-request guards, cross-tutor delete `403`, archiving with pending request cleanup & notifications.
 - `SessionRequestServiceImplTest` (7 unit tests), `NotificationServiceImplTest` (3 unit tests), & `SessionBookingIntegrationTest` (2 integration tests): Request lifecycle, `PENDING → CANCELLED` withdrawal, cross-tutor `403` rejection on pending `/accept` and `/decline`, accept/decline/cancel/complete transitions, post-session (`endTime`) completion check, notifications on accept/decline/cancel, slot re-availability, slot archival, history endpoints.
-- `BookingConcurrencyIntegrationTest` (2 real multi-threaded PostgreSQL tests):
+- `BookingConcurrencyIntegrationTest` (3 real multi-threaded PostgreSQL tests):
   1. Two learners competing for the same slot concurrently → exactly **1** `CONFIRMED`, **1** `ConflictException`.
   2. One learner with overlapping requests across two different tutors accepted concurrently → exactly **1** `CONFIRMED`, **1** `ConflictException`.
+  3. Same learner submitting duplicate `createRequest` calls concurrently for one slot → exactly **1** `PENDING`, **1** `ConflictException`.
 
 ---
 

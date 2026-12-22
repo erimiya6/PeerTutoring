@@ -2,11 +2,13 @@ package com.peertutoring.controller;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.peertutoring.dto.request.CreateSessionRequest;
 import com.peertutoring.dto.request.CreateTimeSlotRequest;
 import com.peertutoring.dto.request.RegisterRequest;
 import com.peertutoring.dto.request.TutorProfileRequest;
 import com.peertutoring.entity.Subject;
 import com.peertutoring.enums.Role;
+import com.peertutoring.repository.SessionRequestRepository;
 import com.peertutoring.repository.SubjectRepository;
 import com.peertutoring.repository.TimeSlotRepository;
 import com.peertutoring.repository.TutorProfileRepository;
@@ -29,7 +31,9 @@ import java.util.Set;
 import static org.hamcrest.Matchers.hasSize;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -43,6 +47,9 @@ class TimeSlotIntegrationTest {
 
     @Autowired
     private ObjectMapper objectMapper;
+
+    @Autowired
+    private SessionRequestRepository sessionRequestRepository;
 
     @Autowired
     private TimeSlotRepository timeSlotRepository;
@@ -60,6 +67,7 @@ class TimeSlotIntegrationTest {
 
     @BeforeEach
     void setUp() {
+        sessionRequestRepository.deleteAll();
         timeSlotRepository.deleteAll();
         tutorProfileRepository.deleteAll();
         userRepository.deleteAll();
@@ -70,6 +78,7 @@ class TimeSlotIntegrationTest {
 
     @AfterEach
     void tearDown() {
+        sessionRequestRepository.deleteAll();
         timeSlotRepository.deleteAll();
         tutorProfileRepository.deleteAll();
         userRepository.deleteAll();
@@ -196,6 +205,99 @@ class TimeSlotIntegrationTest {
                         .header("Authorization", "Bearer " + learnerToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$", hasSize(0)));
+    }
+
+    @Test
+    void editSlotEnforcesOwnershipOverlapFutureAndActiveRequestRules() throws Exception {
+        String rahulToken = registerAndGetToken("Rahul", "rahul@example.com", Role.TUTOR);
+        String priyaToken = registerAndGetToken("Priya", "priya@example.com", Role.TUTOR);
+        String learnerToken = registerAndGetToken("Student A", "studenta@example.com", Role.LEARNER);
+
+        createProfile(rahulToken, "Rahul teaches Java.", Set.of(javaSubject.getId()));
+        createProfile(priyaToken, "Priya teaches Python.", Set.of());
+
+        Instant base = Instant.now().plus(2, ChronoUnit.DAYS).truncatedTo(ChronoUnit.HOURS);
+        Instant slot1Start = base;
+        Instant slot1End = base.plus(1, ChronoUnit.HOURS);
+        Instant slot2Start = base.plus(2, ChronoUnit.HOURS);
+        Instant slot2End = base.plus(3, ChronoUnit.HOURS);
+
+        MvcResult slot1Result = mockMvc.perform(post("/api/tutors/me/slots")
+                        .header("Authorization", "Bearer " + rahulToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new CreateTimeSlotRequest(slot1Start, slot1End))))
+                .andExpect(status().isCreated())
+                .andReturn();
+        Long slot1Id = objectMapper.readTree(slot1Result.getResponse().getContentAsString()).get("id").asLong();
+
+        mockMvc.perform(post("/api/tutors/me/slots")
+                        .header("Authorization", "Bearer " + rahulToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new CreateTimeSlotRequest(slot2Start, slot2End))))
+                .andExpect(status().isCreated());
+
+        // Non-owner tutor cannot edit -> 403
+        mockMvc.perform(put("/api/tutors/me/slots/" + slot1Id)
+                        .header("Authorization", "Bearer " + priyaToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new CreateTimeSlotRequest(
+                                base.plus(4, ChronoUnit.HOURS), base.plus(5, ChronoUnit.HOURS)))))
+                .andExpect(status().isForbidden());
+
+        // Past time -> 400
+        mockMvc.perform(put("/api/tutors/me/slots/" + slot1Id)
+                        .header("Authorization", "Bearer " + rahulToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new CreateTimeSlotRequest(
+                                Instant.now().minus(2, ChronoUnit.HOURS), Instant.now().minus(1, ChronoUnit.HOURS)))))
+                .andExpect(status().isBadRequest());
+
+        // Overlaps slot 2 -> 409
+        mockMvc.perform(put("/api/tutors/me/slots/" + slot1Id)
+                        .header("Authorization", "Bearer " + rahulToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new CreateTimeSlotRequest(
+                                slot2Start.plus(15, ChronoUnit.MINUTES), slot2End.plus(15, ChronoUnit.MINUTES)))))
+                .andExpect(status().isConflict());
+
+        // Valid edit (shifting slot 1 to adjacent slot 1:00 - 2:00 before slot 2) -> 200 OK
+        Instant editedStart = base.plus(1, ChronoUnit.HOURS);
+        Instant editedEnd = base.plus(2, ChronoUnit.HOURS);
+        mockMvc.perform(put("/api/tutors/me/slots/" + slot1Id)
+                        .header("Authorization", "Bearer " + rahulToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new CreateTimeSlotRequest(editedStart, editedEnd))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.startTime").value(editedStart.toString()))
+                .andExpect(jsonPath("$.endTime").value(editedEnd.toString()));
+
+        // Learner submits PENDING request on slot 1 -> edit is now rejected (409)
+        MvcResult reqResult = mockMvc.perform(post("/api/slots/" + slot1Id + "/requests")
+                        .header("Authorization", "Bearer " + learnerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new CreateSessionRequest("Java OOP", "Practice"))))
+                .andExpect(status().isCreated())
+                .andReturn();
+        Long reqId = objectMapper.readTree(reqResult.getResponse().getContentAsString()).get("id").asLong();
+
+        mockMvc.perform(put("/api/tutors/me/slots/" + slot1Id)
+                        .header("Authorization", "Bearer " + rahulToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new CreateTimeSlotRequest(
+                                base.plus(5, ChronoUnit.HOURS), base.plus(6, ChronoUnit.HOURS)))))
+                .andExpect(status().isConflict());
+
+        // Learner cancels PENDING request -> edit succeeds again (200)
+        mockMvc.perform(patch("/api/requests/" + reqId + "/cancel")
+                        .header("Authorization", "Bearer " + learnerToken))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(put("/api/tutors/me/slots/" + slot1Id)
+                        .header("Authorization", "Bearer " + rahulToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new CreateTimeSlotRequest(
+                                base.plus(5, ChronoUnit.HOURS), base.plus(6, ChronoUnit.HOURS)))))
+                .andExpect(status().isOk());
     }
 
     private String registerAndGetToken(String name, String email, Role role) throws Exception {

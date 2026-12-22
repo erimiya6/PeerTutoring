@@ -55,13 +55,7 @@ public class TimeSlotServiceImpl implements TimeSlotService {
     @Override
     @Transactional
     public TimeSlotResponse createSlot(Long currentUserId, CreateTimeSlotRequest request) {
-        Instant now = Instant.now();
-        if (!request.startTime().isAfter(now)) {
-            throw new BadRequestException("Time slot start time must be in the future.");
-        }
-        if (!request.endTime().isAfter(request.startTime())) {
-            throw new BadRequestException("Time slot end time must be after start time.");
-        }
+        validateSlotTimes(request);
 
         // Lock the tutor's profile row to serialize concurrent slot creation by the same tutor
         TutorProfile profile = tutorProfileRepository.findByUserIdForUpdate(currentUserId)
@@ -84,6 +78,65 @@ public class TimeSlotServiceImpl implements TimeSlotService {
 
         TimeSlot saved = timeSlotRepository.save(new TimeSlot(profile, request.startTime(), request.endTime()));
         return TimeSlotResponse.from(saved);
+    }
+
+    @Override
+    @Transactional
+    public TimeSlotResponse updateSlot(Long currentUserId, Long slotId, CreateTimeSlotRequest request) {
+        validateSlotTimes(request);
+
+        TutorProfile profile = tutorProfileRepository.findByUserIdForUpdate(currentUserId)
+                .orElseThrow(() -> new ResourceNotFoundException("Tutor profile not found."));
+
+        if (profile.getUser().getRole() != Role.TUTOR) {
+            throw new ForbiddenOperationException("Only users with the TUTOR role can edit time slots.");
+        }
+
+        TimeSlot slot = timeSlotRepository.findByIdForUpdate(slotId)
+                .orElseThrow(() -> new ResourceNotFoundException("Time slot not found with id: " + slotId));
+
+        if (!slot.getTutorProfile().getId().equals(profile.getId())) {
+            throw new ForbiddenOperationException("You do not have permission to edit another tutor's time slot.");
+        }
+
+        if (slot.isArchived()) {
+            throw new ConflictException("Archived time slots cannot be edited.");
+        }
+
+        boolean hasActiveRequests = sessionRequestRepository.existsByTimeSlotIdAndStatusIn(
+                slotId,
+                List.of(SessionStatus.PENDING, SessionStatus.CONFIRMED)
+        );
+        if (hasActiveRequests) {
+            throw new ConflictException(
+                    "Cannot edit a time slot that has pending or confirmed session requests."
+            );
+        }
+
+        boolean overlaps = timeSlotRepository.existsOverlappingSlotExcludingSelf(
+                profile.getId(),
+                slotId,
+                request.startTime(),
+                request.endTime()
+        );
+        if (overlaps) {
+            throw new ConflictException("This time slot overlaps with an existing time slot.");
+        }
+
+        slot.setStartTime(request.startTime());
+        slot.setEndTime(request.endTime());
+        TimeSlot updated = timeSlotRepository.save(slot);
+        return TimeSlotResponse.from(updated);
+    }
+
+    private void validateSlotTimes(CreateTimeSlotRequest request) {
+        Instant now = Instant.now();
+        if (!request.startTime().isAfter(now)) {
+            throw new BadRequestException("Time slot start time must be in the future.");
+        }
+        if (!request.endTime().isAfter(request.startTime())) {
+            throw new BadRequestException("Time slot end time must be after start time.");
+        }
     }
 
     @Override
