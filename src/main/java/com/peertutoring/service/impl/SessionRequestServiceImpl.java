@@ -19,7 +19,6 @@ import com.peertutoring.service.SessionRequestService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
 
@@ -37,20 +36,17 @@ public class SessionRequestServiceImpl implements SessionRequestService {
     private final TimeSlotRepository timeSlotRepository;
     private final UserRepository userRepository;
     private final NotificationService notificationService;
-    private final Clock clock;
 
     public SessionRequestServiceImpl(
             SessionRequestRepository sessionRequestRepository,
             TimeSlotRepository timeSlotRepository,
             UserRepository userRepository,
-            NotificationService notificationService,
-            Clock clock
+            NotificationService notificationService
     ) {
         this.sessionRequestRepository = sessionRequestRepository;
         this.timeSlotRepository = timeSlotRepository;
         this.userRepository = userRepository;
         this.notificationService = notificationService;
-        this.clock = clock;
     }
 
     @Override
@@ -70,8 +66,7 @@ public class SessionRequestServiceImpl implements SessionRequestService {
             throw new ConflictException("This time slot is no longer available.");
         }
 
-        Instant now = Instant.now(clock);
-        if (!slot.getStartTime().isAfter(now)) {
+        if (!slot.getStartTime().isAfter(Instant.now())) {
             throw new BadRequestException("Cannot request a past or already started time slot.");
         }
 
@@ -98,10 +93,10 @@ public class SessionRequestServiceImpl implements SessionRequestService {
     @Override
     @Transactional
     public SessionRequestResponse acceptRequest(Long tutorUserId, Long requestId) {
-        // Fetch scalar IDs first without loading entities into the L1 cache before locks are acquired
+        // Read scalar IDs first without loading entities into the persistence context before locking
         SessionRequestRepository.LockTargets targets = findLockTargetsOrThrow(requestId);
 
-        // Acquire pessimistic locks in strict global order (User -> TimeSlot -> SessionRequest) to avoid deadlocks
+        // Acquire PostgreSQL row locks in a consistent order (User -> TimeSlot -> SessionRequest)
         User learner = userRepository.findByIdForUpdate(targets.getLearnerId())
                 .orElseThrow(() -> new ResourceNotFoundException("Learner account not found."));
         TimeSlot slot = timeSlotRepository.findByIdForUpdate(targets.getTimeSlotId())
@@ -117,8 +112,7 @@ public class SessionRequestServiceImpl implements SessionRequestService {
             throw new ConflictException("Cannot accept a request for an archived time slot.");
         }
 
-        Instant now = Instant.now(clock);
-        if (!slot.getStartTime().isAfter(now)) {
+        if (!slot.getStartTime().isAfter(Instant.now())) {
             throw new ConflictException("Cannot accept a request for a time slot that has already started.");
         }
 
@@ -181,14 +175,25 @@ public class SessionRequestServiceImpl implements SessionRequestService {
         boolean isLearner = learner.getId().equals(currentUserId);
         boolean isTutor = tutorUser.getId().equals(currentUserId);
         if (!isLearner && !isTutor) {
-            throw new ForbiddenOperationException("Only session participants can cancel a confirmed session.");
+            throw new ForbiddenOperationException("Only session participants can cancel a session or request.");
         }
 
-        requireValidTransition(sessionRequest, SessionStatus.CANCELLED, "Only CONFIRMED sessions can be cancelled.");
+        requireValidTransition(sessionRequest, SessionStatus.CANCELLED,
+                "Only PENDING or CONFIRMED sessions can be cancelled.");
 
-        Instant now = Instant.now(clock);
-        if (!slot.getStartTime().isAfter(now)) {
-            throw new ConflictException("Cannot cancel a session after its scheduled start time.");
+        SessionStatus previousStatus = sessionRequest.getStatus();
+        if (previousStatus == SessionStatus.PENDING) {
+            if (!isLearner) {
+                throw new ForbiddenOperationException(
+                        "Only the requesting learner can cancel a pending request."
+                );
+            }
+            sessionRequest.setStatus(SessionStatus.CANCELLED);
+            return SessionRequestResponse.from(sessionRequestRepository.save(sessionRequest));
+        }
+
+        if (!slot.getStartTime().isAfter(Instant.now())) {
+            throw new ConflictException("Cannot cancel a confirmed session after its scheduled start time.");
         }
 
         sessionRequest.setStatus(SessionStatus.CANCELLED);
@@ -217,9 +222,8 @@ public class SessionRequestServiceImpl implements SessionRequestService {
         requireValidTransition(locked.request(), SessionStatus.COMPLETED,
                 "Only CONFIRMED sessions can be marked completed.");
 
-        Instant now = Instant.now(clock);
-        if (locked.slot().getStartTime().isAfter(now)) {
-            throw new ConflictException("Cannot mark a session as completed before its scheduled start time.");
+        if (locked.slot().getEndTime().isAfter(Instant.now())) {
+            throw new ConflictException("Cannot mark a session as completed before the session has ended.");
         }
 
         locked.request().setStatus(SessionStatus.COMPLETED);

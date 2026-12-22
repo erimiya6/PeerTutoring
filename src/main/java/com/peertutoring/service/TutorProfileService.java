@@ -21,5 +21,10 @@ public interface TutorProfileService {
 
     TutorProfileResponse getTutorProfileById(Long tutorProfileId);
 
-    PagedResponse<TutorProfileResponse> browseTutors(Long subjectId, String subjectName, Pageable pageable);
+    PagedResponse<TutorProfileResponse> browseTutors(
+            Long subjectId,
+            String subjectName,
+            boolean availableOnly,
+            Pageable pageable
+    );
 }

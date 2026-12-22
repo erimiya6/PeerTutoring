@@ -12,7 +12,7 @@ public enum SessionStatus {
 
     public boolean canTransitionTo(SessionStatus target) {
         return switch (this) {
-            case PENDING -> target == CONFIRMED || target == DECLINED;
+            case PENDING -> target == CONFIRMED || target == DECLINED || target == CANCELLED;
             case CONFIRMED -> target == CANCELLED || target == COMPLETED;
             case DECLINED, CANCELLED, COMPLETED -> false;
         };

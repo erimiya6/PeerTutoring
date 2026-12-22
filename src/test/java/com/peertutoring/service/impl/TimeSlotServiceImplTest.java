@@ -22,9 +22,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
 
-import java.time.Clock;
 import java.time.Instant;
-import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
 
@@ -39,8 +37,6 @@ import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 class TimeSlotServiceImplTest {
-
-    private static final Instant FIXED_NOW = Instant.parse("2026-12-20T08:00:00Z");
 
     @Mock
     private TimeSlotRepository timeSlotRepository;
@@ -58,21 +54,19 @@ class TimeSlotServiceImplTest {
 
     @BeforeEach
     void setUp() {
-        Clock fixedClock = Clock.fixed(FIXED_NOW, ZoneOffset.UTC);
         timeSlotService = new TimeSlotServiceImpl(
                 timeSlotRepository,
                 tutorProfileRepository,
                 sessionRequestRepository,
-                notificationService,
-                fixedClock
+                notificationService
         );
     }
 
     @Test
     void createSlotSucceedsForValidFutureRange() {
         TutorProfile profile = createTutorProfile(1L, 10L, "Rahul");
-        Instant start = FIXED_NOW.plusSeconds(7200);
-        Instant end = FIXED_NOW.plusSeconds(10800);
+        Instant start = Instant.now().plusSeconds(7200);
+        Instant end = Instant.now().plusSeconds(10800);
 
         when(tutorProfileRepository.findByUserIdForUpdate(1L)).thenReturn(Optional.of(profile));
         when(timeSlotRepository.existsOverlappingSlot(10L, start, end)).thenReturn(false);
@@ -91,8 +85,8 @@ class TimeSlotServiceImplTest {
 
     @Test
     void createSlotRejectsPastStartTime() {
-        Instant pastStart = FIXED_NOW.minusSeconds(60);
-        Instant end = FIXED_NOW.plusSeconds(3600);
+        Instant pastStart = Instant.now().minusSeconds(60);
+        Instant end = Instant.now().plusSeconds(3600);
 
         assertThatThrownBy(() -> timeSlotService.createSlot(1L, new CreateTimeSlotRequest(pastStart, end)))
                 .isInstanceOf(BadRequestException.class)
@@ -103,7 +97,7 @@ class TimeSlotServiceImplTest {
 
     @Test
     void createSlotRejectsEndBeforeOrEqualToStart() {
-        Instant start = FIXED_NOW.plusSeconds(3600);
+        Instant start = Instant.now().plusSeconds(3600);
 
         assertThatThrownBy(() -> timeSlotService.createSlot(1L, new CreateTimeSlotRequest(start, start)))
                 .isInstanceOf(BadRequestException.class)
@@ -116,8 +110,8 @@ class TimeSlotServiceImplTest {
     @Test
     void createSlotRejectsOverlappingSlot() {
         TutorProfile profile = createTutorProfile(1L, 10L, "Rahul");
-        Instant start = FIXED_NOW.plusSeconds(7200);
-        Instant end = FIXED_NOW.plusSeconds(10800);
+        Instant start = Instant.now().plusSeconds(7200);
+        Instant end = Instant.now().plusSeconds(10800);
 
         when(tutorProfileRepository.findByUserIdForUpdate(1L)).thenReturn(Optional.of(profile));
         when(timeSlotRepository.existsOverlappingSlot(10L, start, end)).thenReturn(true);
@@ -132,7 +126,7 @@ class TimeSlotServiceImplTest {
     @Test
     void deleteSlotRejectsNonOwner() {
         TutorProfile rahulProfile = createTutorProfile(1L, 10L, "Rahul");
-        TimeSlot slot = new TimeSlot(rahulProfile, FIXED_NOW.plusSeconds(3600), FIXED_NOW.plusSeconds(7200));
+        TimeSlot slot = new TimeSlot(rahulProfile, Instant.now().plusSeconds(3600), Instant.now().plusSeconds(7200));
         ReflectionTestUtils.setField(slot, "id", 99L);
 
         when(timeSlotRepository.findByIdForUpdate(99L)).thenReturn(Optional.of(slot));
@@ -146,7 +140,7 @@ class TimeSlotServiceImplTest {
     @Test
     void deleteSlotWithPendingRequestsArchivesSlotDeclinesPendingAndNotifiesLearners() {
         TutorProfile rahulProfile = createTutorProfile(1L, 10L, "Rahul");
-        TimeSlot slot = new TimeSlot(rahulProfile, FIXED_NOW.plusSeconds(3600), FIXED_NOW.plusSeconds(7200));
+        TimeSlot slot = new TimeSlot(rahulProfile, Instant.now().plusSeconds(3600), Instant.now().plusSeconds(7200));
         ReflectionTestUtils.setField(slot, "id", 99L);
 
         User learner = new User("Student A", "studenta@example.com", "hashed", Role.LEARNER);

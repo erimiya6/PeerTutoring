@@ -224,18 +224,30 @@ class SessionBookingIntegrationTest {
         TutorProfile rahulProfile = tutorProfileRepository.findById(rahulProfileId).orElseThrow();
         User learner = userRepository.findByEmailIgnoreCase("studenta@example.com").orElseThrow();
 
-        // Persist an already-started CONFIRMED session directly to test completion deterministically
-        TimeSlot startedSlot = timeSlotRepository.save(new TimeSlot(
+        // Persist an ended CONFIRMED session directly to test completion deterministically
+        TimeSlot endedSlot = timeSlotRepository.save(new TimeSlot(
                 rahulProfile,
-                Instant.now().minus(30, ChronoUnit.MINUTES),
-                Instant.now().plus(30, ChronoUnit.MINUTES)
+                Instant.now().minus(2, ChronoUnit.HOURS),
+                Instant.now().minus(1, ChronoUnit.HOURS)
         ));
-        startedSlot.setAvailable(false);
-        startedSlot = timeSlotRepository.save(startedSlot);
+        endedSlot.setAvailable(false);
+        endedSlot = timeSlotRepository.save(endedSlot);
 
-        SessionRequest confirmedSession = new SessionRequest(learner, startedSlot, "Concurrency", "Locks");
+        SessionRequest confirmedSession = new SessionRequest(learner, endedSlot, "Concurrency", "Locks");
         confirmedSession.setStatus(SessionStatus.CONFIRMED);
         confirmedSession = sessionRequestRepository.save(confirmedSession);
+
+        // Learner can cancel their own PENDING request
+        TimeSlot futureSlot = timeSlotRepository.save(new TimeSlot(
+                rahulProfile,
+                Instant.now().plus(2, ChronoUnit.HOURS),
+                Instant.now().plus(3, ChronoUnit.HOURS)
+        ));
+        Long pendingReqId = createRequest(learnerToken, futureSlot.getId(), "Pending Withdraw", "Goal");
+        mockMvc.perform(patch("/api/requests/" + pendingReqId + "/cancel")
+                        .header("Authorization", "Bearer " + learnerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("CANCELLED"));
 
         // Learner cannot complete session (403)
         mockMvc.perform(patch("/api/requests/" + confirmedSession.getId() + "/complete")

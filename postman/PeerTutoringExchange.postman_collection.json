@@ -212,15 +212,18 @@
           }
         },
         {
-          "name": "A5. Learner Searches Tutors by Subject (Java)",
+          "name": "A5. Learner Searches Available Tutors by Subject (Java)",
           "request": {
             "method": "GET",
             "header": [{ "key": "Authorization", "value": "Bearer {{learnerToken}}" }],
             "url": {
-              "raw": "{{baseUrl}}/api/tutors?subject=Java",
+              "raw": "{{baseUrl}}/api/tutors?subject=Java&availableOnly=true",
               "host": ["{{baseUrl}}"],
               "path": ["api", "tutors"],
-              "query": [{ "key": "subject", "value": "Java" }]
+              "query": [
+                { "key": "subject", "value": "Java" },
+                { "key": "availableOnly", "value": "true" }
+              ]
             }
           }
         },
@@ -384,7 +387,7 @@
           }
         },
         {
-          "name": "C4. Reject Completing Future Session Before Start Time (409)",
+          "name": "C4. Reject Completing Session Before End Time (409)",
           "request": {
             "method": "PATCH",
             "header": [{ "key": "Authorization", "value": "Bearer {{tutorToken}}" }],

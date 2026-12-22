@@ -23,7 +23,6 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
 import java.util.Set;
@@ -40,26 +39,23 @@ public class TimeSlotServiceImpl implements TimeSlotService {
     private final TutorProfileRepository tutorProfileRepository;
     private final SessionRequestRepository sessionRequestRepository;
     private final NotificationService notificationService;
-    private final Clock clock;
 
     public TimeSlotServiceImpl(
             TimeSlotRepository timeSlotRepository,
             TutorProfileRepository tutorProfileRepository,
             SessionRequestRepository sessionRequestRepository,
-            NotificationService notificationService,
-            Clock clock
+            NotificationService notificationService
     ) {
         this.timeSlotRepository = timeSlotRepository;
         this.tutorProfileRepository = tutorProfileRepository;
         this.sessionRequestRepository = sessionRequestRepository;
         this.notificationService = notificationService;
-        this.clock = clock;
     }
 
     @Override
     @Transactional
     public TimeSlotResponse createSlot(Long currentUserId, CreateTimeSlotRequest request) {
-        Instant now = Instant.now(clock);
+        Instant now = Instant.now();
         if (!request.startTime().isAfter(now)) {
             throw new BadRequestException("Time slot start time must be in the future.");
         }
@@ -109,7 +105,7 @@ public class TimeSlotServiceImpl implements TimeSlotService {
             throw new ResourceNotFoundException("Tutor profile not found with id: " + tutorProfileId);
         }
 
-        Instant now = Instant.now(clock);
+        Instant now = Instant.now();
         return timeSlotRepository
                 .findByTutorProfileIdAndArchivedFalseAndAvailableTrueAndStartTimeAfterOrderByStartTimeAsc(
                         tutorProfileId,
@@ -124,7 +120,7 @@ public class TimeSlotServiceImpl implements TimeSlotService {
     @Transactional(readOnly = true)
     public PagedResponse<TimeSlotResponse> browseAvailableSlots(String subjectName, Pageable pageable) {
         SortUtils.validateSortFields(pageable, ALLOWED_SORT_FIELDS);
-        Instant now = Instant.now(clock);
+        Instant now = Instant.now();
         Page<TimeSlot> page;
         if (subjectName != null && !subjectName.isBlank()) {
             page = timeSlotRepository.findAvailableFutureSlotsBySubject(now, subjectName.trim(), pageable);

@@ -2,6 +2,7 @@ package com.peertutoring.controller;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.peertutoring.dto.request.CreateTimeSlotRequest;
 import com.peertutoring.dto.request.RegisterRequest;
 import com.peertutoring.dto.request.TutorProfileRequest;
 import com.peertutoring.dto.request.UpdateTutorSubjectsRequest;
@@ -9,6 +10,7 @@ import com.peertutoring.entity.Subject;
 import com.peertutoring.entity.TutorProfile;
 import com.peertutoring.enums.Role;
 import com.peertutoring.repository.SubjectRepository;
+import com.peertutoring.repository.TimeSlotRepository;
 import com.peertutoring.repository.TutorProfileRepository;
 import com.peertutoring.repository.UserRepository;
 import org.junit.jupiter.api.AfterEach;
@@ -22,6 +24,8 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -44,6 +48,9 @@ class TutorProfileAndSubjectIntegrationTest {
     private ObjectMapper objectMapper;
 
     @Autowired
+    private TimeSlotRepository timeSlotRepository;
+
+    @Autowired
     private TutorProfileRepository tutorProfileRepository;
 
     @Autowired
@@ -58,6 +65,7 @@ class TutorProfileAndSubjectIntegrationTest {
 
     @BeforeEach
     void setUp() {
+        timeSlotRepository.deleteAll();
         tutorProfileRepository.deleteAll();
         userRepository.deleteAll();
 
@@ -68,6 +76,7 @@ class TutorProfileAndSubjectIntegrationTest {
 
     @AfterEach
     void tearDown() {
+        timeSlotRepository.deleteAll();
         tutorProfileRepository.deleteAll();
         userRepository.deleteAll();
     }
@@ -247,6 +256,29 @@ class TutorProfileAndSubjectIntegrationTest {
                         .header("Authorization", "Bearer " + learnerToken))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.status").value(400));
+
+        // Filter by open availability: initially neither tutor has open slots
+        mockMvc.perform(get("/api/tutors")
+                        .param("availableOnly", "true")
+                        .header("Authorization", "Bearer " + learnerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content", hasSize(0)));
+
+        // Publish one future slot for Rahul; now availableOnly + subject=Java returns Rahul only
+        Instant start = Instant.now().plus(1, ChronoUnit.DAYS).truncatedTo(ChronoUnit.HOURS);
+        mockMvc.perform(post("/api/tutors/me/slots")
+                        .header("Authorization", "Bearer " + rahulToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new CreateTimeSlotRequest(start, start.plus(1, ChronoUnit.HOURS)))))
+                .andExpect(status().isCreated());
+
+        mockMvc.perform(get("/api/tutors")
+                        .param("subject", "Java")
+                        .param("availableOnly", "true")
+                        .header("Authorization", "Bearer " + learnerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content", hasSize(1)))
+                .andExpect(jsonPath("$.content[0].name").value("Rahul"));
     }
 
     private Subject ensureSubject(String name, String description) {

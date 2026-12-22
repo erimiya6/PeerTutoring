@@ -84,9 +84,10 @@ public class TutorProfileController {
     public ResponseEntity<PagedResponse<TutorProfileResponse>> browseTutors(
             @RequestParam(required = false) Long subjectId,
             @RequestParam(required = false) String subject,
+            @RequestParam(defaultValue = "false") boolean availableOnly,
             @PageableDefault(size = 10, sort = "id") Pageable pageable
     ) {
-        return ResponseEntity.ok(tutorProfileService.browseTutors(subjectId, subject, pageable));
+        return ResponseEntity.ok(tutorProfileService.browseTutors(subjectId, subject, availableOnly, pageable));
     }
 
     @GetMapping("/{id}")

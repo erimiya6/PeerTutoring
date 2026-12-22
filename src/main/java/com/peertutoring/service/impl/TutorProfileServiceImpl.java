@@ -21,6 +21,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Instant;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
@@ -119,15 +120,26 @@ public class TutorProfileServiceImpl implements TutorProfileService {
 
     @Override
     @Transactional(readOnly = true)
-    public PagedResponse<TutorProfileResponse> browseTutors(Long subjectId, String subjectName, Pageable pageable) {
+    public PagedResponse<TutorProfileResponse> browseTutors(
+            Long subjectId,
+            String subjectName,
+            boolean availableOnly,
+            Pageable pageable
+    ) {
         SortUtils.validateSortFields(pageable, ALLOWED_SORT_FIELDS);
+        Instant now = Instant.now();
         Page<TutorProfile> profiles;
         if (subjectId != null) {
-            profiles = tutorProfileRepository.findBySubjectId(subjectId, pageable);
+            profiles = tutorProfileRepository.findBySubjectId(subjectId, availableOnly, now, pageable);
         } else if (subjectName != null && !subjectName.isBlank()) {
-            profiles = tutorProfileRepository.findBySubjectNameContaining(subjectName.trim(), pageable);
+            profiles = tutorProfileRepository.findBySubjectNameContaining(
+                    subjectName.trim(),
+                    availableOnly,
+                    now,
+                    pageable
+            );
         } else {
-            profiles = tutorProfileRepository.findAllProfiles(pageable);
+            profiles = tutorProfileRepository.findAllProfiles(availableOnly, now, pageable);
         }
 
         Page<TutorProfileResponse> responsePage = profiles.map(TutorProfileResponse::from);
